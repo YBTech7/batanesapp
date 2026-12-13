@@ -14,7 +14,7 @@ test.describe('Batanes SkyGuard AI 1.0 — Public Access Conversion 5.0 E2E', ()
   test('homepage loads publicly with zero sign-in elements and zero horizontal overflow', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('.',{waitUntil: 'domcontentloaded'});
     await expect(page.getByRole('heading', { name: /BATANES SKYGUARD AI/i })).toBeVisible();
     await expect(
       page.getByText(/AI-Powered Weather and Travel Intelligence for Batanes, Philippines/i)
@@ -42,14 +42,14 @@ test.describe('Batanes SkyGuard AI 1.0 — Public Access Conversion 5.0 E2E', ()
   test('navigates all 10 public sections and exercises core public workflows without login', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('.',{waitUntil: 'domcontentloaded'});
 
     const openNav = async (label: string) => {
       const mobileMenuBtn = page.getByRole('button', { name: /Open navigation menu/i });
       if (await mobileMenuBtn.isVisible()) {
         await mobileMenuBtn.click();
       }
-      await page.getByRole('button', { name: new RegExp(label, 'i') }).first().click();
+      await page.getByRole("navigation", { name: /Public Navigation/ }).getByRole("button", { name: new RegExp(label, "i") }).click();
     };
 
     // Weather Forecast (Today / 3 Days / 7 Days)
@@ -67,8 +67,8 @@ test.describe('Batanes SkyGuard AI 1.0 — Public Access Conversion 5.0 E2E', ()
     // Flight Weather (MNL <-> BSO)
     await openNav('Flight');
     await expect(page.getByRole('heading', { name: /Public Flight Route/i })).toBeVisible();
-    await expect(page.getByText(/Ninoy Aquino/i)).toBeVisible();
-    await expect(page.getByText(/Basco Airport/i).first()).toBeVisible();
+    await expect(page.getByLabel("Departure Airport", {exact: true})).toHaveValue("MNL");
+    await expect(page.getByLabel("Arrival Airport", {exact: true})).toHaveValue("BSO");
 
     // Trip Planner (Zero Login + Session Storage)
     await openNav('Trip Planner');

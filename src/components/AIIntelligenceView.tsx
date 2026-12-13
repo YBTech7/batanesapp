@@ -52,7 +52,7 @@ export function AIIntelligenceView({
   const [language, setLanguage] = useState<AILanguage>(defaultLanguage);
   const [question, setQuestion] = useState('');
   const [modelName, setModelName] = useState('gemini-4-hydrogen');
-  const [geminiConfigured, setGeminiConfigured] = useState(true);
+  const [geminiConfigured, setGeminiConfigured] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [latestResult, setLatestResult] = useState<AIAnalysisRecord | null>(null);
@@ -158,7 +158,7 @@ export function AIIntelligenceView({
             Public AI Weather &amp; Travel Assistant (AI-01 – AI-10)
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            All 10 Gemini AI capabilities available immediately with zero login · Grounded strictly in live Batanes telemetry ({modelName})
+            {geminiConfigured ? 'Gemini weather analysis' : 'Non-AI weather summaries'} · Batanes weather data ({modelName})
           </p>
         </div>
 
@@ -191,7 +191,7 @@ export function AIIntelligenceView({
 
       {!geminiConfigured && (
         <div className="p-3.5 rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 text-xs text-amber-900 dark:text-amber-200">
-          GEMINI_API_KEY is not configured on this server. Requests will automatically return a clearly labeled deterministic live-telemetry digest.
+          Gemini is unavailable. Requests return a calculated weather summary. Free-form questions cannot be answered in this mode.
         </div>
       )}
 

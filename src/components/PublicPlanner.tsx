@@ -1,7 +1,14 @@
 import { useState } from 'react';
 import type { StationId, StationWeatherBundle } from '../shared/types.ts';
 import { BATANES_STATIONS, getManilaDateKey, AVIATION_COMPLIANCE_NOTICE } from '../shared/weatherMath.ts';
-import { ROUTE_PRESETS } from './TripsPlannerView.tsx';
+export const ROUTE_PRESETS = [
+  'Manila (MNL) → Basco (BSO)',
+  'Basco (BSO) → Manila (MNL)',
+  'Clark (CRK) → Basco (BSO)',
+  'Basco (BSO) → Clark (CRK)',
+  'Basco (RPUO) ↔ Itbayat (RPUY)',
+  'Ivana Port ↔ Sabtang Faluwa Crossing',
+];
 
 export type PublicTrip = { route: string; date: string; station: StationId };
 

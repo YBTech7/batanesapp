@@ -224,16 +224,16 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleSelectTab('overview')}
-              className="flex items-center gap-2.5 text-left shrink-0 cursor-pointer"
+              className="flex items-center gap-2.5 text-left min-w-0 cursor-pointer"
             >
-              <div className="w-9 h-9 rounded-lg bg-[#0F4C81] border border-[#70E9CE]/40 flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-lg bg-[#0F4C81] border border-[#70E9CE]/40 hidden sm:flex items-center justify-center shrink-0">
                 <Shield className="w-5 h-5 text-[#70E9CE]" />
               </div>
-              <div className="leading-tight">
-                <div className="text-sm sm:text-base font-extrabold tracking-tight text-white">
+              <div className="leading-tight min-w-0">
+                <div className="text-xs sm:text-base font-extrabold tracking-tight text-white">
                   Batanes SkyGuard AI
                 </div>
-                <div className="text-[10px] sm:text-[11px] font-medium tracking-wider uppercase text-[#70E9CE]">
+                <div className="hidden sm:block text-[11px] font-medium tracking-wider uppercase text-[#70E9CE]">
                   Y &amp; B Technology
                 </div>
               </div>
@@ -447,7 +447,7 @@ export default function App() {
             <div className="text-sm font-bold text-white">Batanes SkyGuard AI 1.0</div>
             <div className="text-[#70E9CE] font-semibold">Project Owner: Y &amp; B Technology</div>
             <p className="text-slate-400 leading-relaxed">
-              Open public flight weather, marine sea state, interactive radar/satellite, and AI travel intelligence platform for Batanes, Philippines. Zero login required.
+              Open public flight weather, marine sea state, interactive radar/satellite, and AI travel intelligence platform for Batanes, Philippines.
             </p>
           </div>
 

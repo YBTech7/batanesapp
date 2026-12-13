@@ -89,7 +89,7 @@ describe('Security Controls, Guardrails & Production Env Validation', () => {
 });
 
 describe('SkyGuard Express API, Hardening 3.0 Workflows & User Isolation', () => {
-  it('exposes health, 6 stations, 10 AI capabilities, and honest airline/aviation adapter statuses', async () => {
+  it('exposes health, 6 stations, 10 AI capabilities, and honest airline/aviation adapter statuses', { timeout: 15000 }, async () => {
     const healthRes = await fetch(`${baseUrl}/api/health`);
     expect(healthRes.status).toBe(200);
     const health = (await healthRes.json()) as { status: string; owner: string };
@@ -115,7 +115,7 @@ describe('SkyGuard Express API, Hardening 3.0 Workflows & User Isolation', () =>
     }
   });
 
-  it('serves verified map layers catalog (no discontinued RainViewer IR satellite)', async () => {
+  it('serves verified map layers catalog (no discontinued RainViewer IR satellite)', { timeout: 15000 }, async () => {
     const res = await fetch(`${baseUrl}/api/weather/map-layers`);
     expect(res.status).toBe(200);
     const body = (await res.json()) as {

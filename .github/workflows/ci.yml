@@ -48,3 +48,35 @@ jobs:
           STATUS=$?
           kill $SERVER_PID || true
           exit $STATUS
+
+      - name: Build and exercise GitHub Pages under its project path
+        run: |
+          npm run build -- --mode pages
+          npm run preview -- --mode pages --host 127.0.0.1 --port 4173 --strictPort &
+          trap 'kill $! || true' EXIT
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:4173/batanesapp/ >/dev/null
+          PLAYWRIGHT_BASE_URL=http://127.0.0.1:4173/batanesapp/ npm run test:e2e
+
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name == 'push'
+        with:
+          path: dist
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
+    concurrency: github-pages
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - id: publish
+        uses: actions/deploy-pages@v4
