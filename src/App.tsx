@@ -452,6 +452,8 @@ export default function App() {
           <div className="space-y-2">
             <div className="text-sm font-bold text-white">Batanes SkyGuard AI 1.0</div>
             <div className="text-[#70E9CE] font-semibold">Project Owner: Y &amp; B Technology</div>
+            <div>Developed by <strong className="text-white">Pio Orly Languisan</strong></div>
+            <div>Contact Number: <a className="inline-block py-1 text-[#70E9CE] underline underline-offset-4 hover:text-white" href="tel:+639294391755">+639294391755</a></div>
             <p className="text-slate-400 leading-relaxed">
               Open public flight weather, marine sea state, interactive radar/satellite, and AI travel intelligence platform for Batanes, Philippines.
             </p>
