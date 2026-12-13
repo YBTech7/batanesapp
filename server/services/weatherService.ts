@@ -597,6 +597,18 @@ async function fetchWeatherForCoordinates(
   };
 }
 
+// The station panel, summaries and trip comparison can request the same feed concurrently.
+const pendingWeather = new Map<string, Promise<StationWeatherBundle>>();
+function sharedWeather(station: BatanesStation, recordRevision: boolean) {
+  const key = [station.code, station.lat, station.lon, recordRevision].join(':');
+  const existing = pendingWeather.get(key);
+  if (existing) return existing;
+  const request = fetchWeatherForCoordinates(station, recordRevision)
+    .finally(() => pendingWeather.delete(key));
+  pendingWeather.set(key, request);
+  return request;
+}
+
 export async function getStationWeather(
   stationId: StationId,
   forceRefresh = false
@@ -614,7 +626,7 @@ export async function getStationWeather(
       },
     };
   }
-  const bundle = await fetchWeatherForCoordinates(station, true);
+  const bundle = await sharedWeather(station, true);
   stationCache.set(station.id, {
     value: bundle,
     fetchedAtMs: Date.now(),
@@ -830,7 +842,7 @@ export async function getAirportWeatherBundle(
     description: `${spec.name} (${spec.icao}) — dedicated airport-specific weather telemetry.`,
   };
 
-  const bundle = await fetchWeatherForCoordinates(airportStation, false);
+  const bundle = await sharedWeather(airportStation, false);
   airportCache.set(code, {
     value: bundle,
     fetchedAtMs: Date.now(),

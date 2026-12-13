@@ -61,3 +61,12 @@ Only required if you want isolated `/account` or `/admin` operational portals:
 Partner feeds remain honestly unavailable (zero fabricated schedules) until authorized credentials are supplied:
 - Airlines & Official Feeds: `PAL_API_BASE_URL` / `PAL_API_KEY` / `PAL_PARTNER_ID`, `SKYJET_API_BASE_URL` / `SKYJET_API_KEY`, `SUNLIGHT_AIR_API_BASE_URL` / `SUNLIGHT_AIR_API_KEY`, `CAAP_NOTAM_API_URL` / `CAAP_API_KEY`, `PAGASA_API_URL` / `PAGASA_API_KEY`.
 - Outbound Notifications: `EXTERNAL_NOTIFICATIONS_ENABLED=true`, `RESEND_API_KEY`, `NOTIFICATION_FROM_EMAIL`, `SEMAPHORE_API_KEY`, `SEMAPHORE_SENDER_NAME`.
+
+## GitHub Pages
+
+Select GitHub Actions in Settings → Pages. Pushes to main run both builds and publish only dist after verification.
+For local testing run `npm ci`, `npm run build -- --mode pages`, then `npm run preview -- --mode pages` and open /batanesapp/.
+The static client contacts public weather providers directly. Provider availability and browser CORS rules apply.
+Revision history lasts for the current tab. Summaries use the labeled non-AI digest.
+Use the Express deployment for Gemini, persistent storage and private features. Never embed server credentials in Vite.
+API tests use deterministic weather responses. Run LIVE_WEATHER_TESTS=1 npm test to exercise external providers.

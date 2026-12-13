@@ -44,6 +44,10 @@ export function getAuthToken(): string | null {
 }
 
 async function apiRequest<T>(url: string, options: RequestInit = {}): Promise<T> {
+  if (import.meta.env.MODE === "pages") {
+    const { publicRequest } = await import("../pages/publicRequest.ts");
+    return await publicRequest(url, options) as T;
+  }
   const headers = new Headers(options.headers);
   if (!headers.has('Content-Type') && options.body) {
     headers.set('Content-Type', 'application/json');

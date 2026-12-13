@@ -1,15 +1,30 @@
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Server } from 'node:http';
 import { createApiApp } from '../server/app.ts';
 import { validateAdapterEndpointUrl } from '../server/services/airlineAdapters.ts';
 import { validateProductionEnvironment } from '../server/services/databaseService.ts';
 import { containsProhibitedFlightDeclaration } from '../server/services/geminiService.ts';
 
+import { weatherFixture } from './weatherFixture.ts';
+
 let server: Server;
 let baseUrl: string;
 
 beforeAll(async () => {
+  if (process.env.LIVE_WEATHER_TESTS !== '1') {
+    const nativeFetch = globalThis.fetch;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (['api.open-meteo.com', 'marine-api.open-meteo.com'].includes(url.hostname)) {
+        return Response.json(weatherFixture(url));
+      }
+      if (url.hostname === 'aviationweather.gov') return Response.json([]);
+      if (url.hostname === 'api.rainviewer.com') return Response.json({ radar: { past: [] } });
+      if (url.hostname === 'gibs.earthdata.nasa.gov') return new Response(null, { status: 503 });
+      return nativeFetch(input, init);
+    });
+  }
   const app = createApiApp();
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', () => {
@@ -21,6 +36,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  vi.restoreAllMocks();
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
@@ -89,7 +105,7 @@ describe('Security Controls, Guardrails & Production Env Validation', () => {
 });
 
 describe('SkyGuard Express API, Hardening 3.0 Workflows & User Isolation', () => {
-  it('exposes health, 6 stations, 10 AI capabilities, and honest airline/aviation adapter statuses', async () => {
+  it('exposes health, 6 stations, 10 AI capabilities, and honest airline/aviation adapter statuses', { timeout: 15000 }, async () => {
     const healthRes = await fetch(`${baseUrl}/api/health`);
     expect(healthRes.status).toBe(200);
     const health = (await healthRes.json()) as { status: string; owner: string };
@@ -115,7 +131,7 @@ describe('SkyGuard Express API, Hardening 3.0 Workflows & User Isolation', () =>
     }
   });
 
-  it('serves verified map layers catalog (no discontinued RainViewer IR satellite)', async () => {
+  it('serves verified map layers catalog (no discontinued RainViewer IR satellite)', { timeout: 15000 }, async () => {
     const res = await fetch(`${baseUrl}/api/weather/map-layers`);
     expect(res.status).toBe(200);
     const body = (await res.json()) as {

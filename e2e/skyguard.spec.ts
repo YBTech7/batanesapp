@@ -1,3 +1,4 @@
+import { weatherFixture } from '../tests/weatherFixture.ts';
 import { expect, test } from '@playwright/test';
 
 const FORBIDDEN_AUTH_LABELS = [
@@ -14,7 +15,7 @@ test.describe('Batanes SkyGuard AI 1.0 — Public Access Conversion 5.0 E2E', ()
   test('homepage loads publicly with zero sign-in elements and zero horizontal overflow', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('.',{waitUntil: 'domcontentloaded'});
     await expect(page.getByRole('heading', { name: /BATANES SKYGUARD AI/i })).toBeVisible();
     await expect(
       page.getByText(/AI-Powered Weather and Travel Intelligence for Batanes, Philippines/i)
@@ -42,14 +43,14 @@ test.describe('Batanes SkyGuard AI 1.0 — Public Access Conversion 5.0 E2E', ()
   test('navigates all 10 public sections and exercises core public workflows without login', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('.',{waitUntil: 'domcontentloaded'});
 
     const openNav = async (label: string) => {
       const mobileMenuBtn = page.getByRole('button', { name: /Open navigation menu/i });
       if (await mobileMenuBtn.isVisible()) {
         await mobileMenuBtn.click();
       }
-      await page.getByRole('button', { name: new RegExp(label, 'i') }).first().click();
+      await page.getByRole("navigation", { name: /Public Navigation/ }).getByRole("button", { name: new RegExp(label, "i") }).click();
     };
 
     // Weather Forecast (Today / 3 Days / 7 Days)
@@ -67,8 +68,8 @@ test.describe('Batanes SkyGuard AI 1.0 — Public Access Conversion 5.0 E2E', ()
     // Flight Weather (MNL <-> BSO)
     await openNav('Flight');
     await expect(page.getByRole('heading', { name: /Public Flight Route/i })).toBeVisible();
-    await expect(page.getByText(/Ninoy Aquino/i)).toBeVisible();
-    await expect(page.getByText(/Basco Airport/i).first()).toBeVisible();
+    await expect(page.getByLabel("Departure Airport", {exact: true})).toHaveValue("MNL");
+    await expect(page.getByLabel("Arrival Airport", {exact: true})).toHaveValue("BSO");
 
     // Trip Planner (Zero Login + Session Storage)
     await openNav('Trip Planner');
@@ -101,3 +102,19 @@ test.describe('Batanes SkyGuard AI 1.0 — Public Access Conversion 5.0 E2E', ()
     await expect(page.getByText(/9\. AI Travel/i)).toBeVisible();
   });
 });
+
+if (process.env.PLAYWRIGHT_BASE_URL?.endsWith('/batanesapp/')) {
+  test('Pages renders browser weather and resolves the project image without Express', async ({ page }) => {
+    const apiCalls: string[] = [];
+    page.on('request', req => {
+      if (new URL(req.url()).pathname.startsWith('/api/') && new URL(req.url()).origin === new URL(page.url()).origin) apiCalls.push(req.url());
+    });
+    await page.route('https://*.open-meteo.com/**', route =>
+      route.fulfill({ json: weatherFixture(new URL(route.request().url())) }));
+    await page.route('https://aviationweather.gov/**', route => route.fulfill({ json: [] }));
+    await page.goto('.', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText(/Updated /).first()).toBeAttached();
+    await expect.poll(() => page.locator('img[src*="basco_hero"]').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    expect(apiCalls).toEqual([]);
+  });
+}

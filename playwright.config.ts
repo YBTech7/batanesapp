@@ -9,6 +9,7 @@ export default defineConfig({
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:3000',
     trace: 'on-first-retry',
+    launchOptions: { executablePath: process.env.CHROMIUM_PATH },
   },
   projects: [
     {
@@ -17,7 +18,7 @@ export default defineConfig({
     },
     {
       name: 'mobile-390',
-      use: { ...devices['iPhone 13'], viewport: { width: 390, height: 844 } },
+      use: { ...devices['iPhone 13'], defaultBrowserType: 'chromium', viewport: { width: 390, height: 844 } },
     },
     {
       name: 'tablet-768',

@@ -44,8 +44,8 @@ interface OverviewViewProps {
   onNavigateTab: (tab: PublicNavTab) => void;
 }
 
-const HERO_IMAGE = '/src/assets/images/batanes_basco_hero_1797136016073.jpg';
-const LIGHTHOUSE_IMAGE = '/src/assets/images/batanes_lighthouse_weather_1797136017771.jpg';
+const HERO_IMAGE = import.meta.env.BASE_URL + 'src/assets/images/batanes_basco_hero_1797136016073.jpg';
+const LIGHTHOUSE_IMAGE = import.meta.env.BASE_URL + 'src/assets/images/batanes_lighthouse_weather_1797136017771.jpg';
 
 function fmtNum(val: number | null | undefined, decimals = 1, suffix = ''): string {
   if (val === null || val === undefined || !Number.isFinite(val)) return 'Unavailable';
