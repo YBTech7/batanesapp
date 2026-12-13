@@ -69,3 +69,4 @@ For local testing run `npm ci`, `npm run build -- --mode pages`, then `npm run p
 The static client contacts public weather providers directly. Provider availability and browser CORS rules apply.
 Revision history lasts for the current tab. Summaries use the labeled non-AI digest.
 Use the Express deployment for Gemini, persistent storage and private features. Never embed server credentials in Vite.
+API tests use deterministic weather responses. Run LIVE_WEATHER_TESTS=1 npm test to exercise external providers.

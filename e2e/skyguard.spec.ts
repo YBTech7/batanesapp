@@ -1,3 +1,4 @@
+import { weatherFixture } from '../tests/weatherFixture.ts';
 import { expect, test } from '@playwright/test';
 
 const FORBIDDEN_AUTH_LABELS = [
@@ -101,3 +102,19 @@ test.describe('Batanes SkyGuard AI 1.0 — Public Access Conversion 5.0 E2E', ()
     await expect(page.getByText(/9\. AI Travel/i)).toBeVisible();
   });
 });
+
+if (process.env.PLAYWRIGHT_BASE_URL?.endsWith('/batanesapp/')) {
+  test('Pages renders browser weather and resolves the project image without Express', async ({ page }) => {
+    const apiCalls: string[] = [];
+    page.on('request', req => {
+      if (new URL(req.url()).pathname.startsWith('/api/') && new URL(req.url()).origin === new URL(page.url()).origin) apiCalls.push(req.url());
+    });
+    await page.route('https://*.open-meteo.com/**', route =>
+      route.fulfill({ json: weatherFixture(new URL(route.request().url())) }));
+    await page.route('https://aviationweather.gov/**', route => route.fulfill({ json: [] }));
+    await page.goto('.', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText(/Updated /).first()).toBeAttached();
+    await expect.poll(() => page.locator('img[src*="basco_hero"]').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    expect(apiCalls).toEqual([]);
+  });
+}

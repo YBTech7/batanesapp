@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -118,7 +118,10 @@ export default function App() {
       });
   }, []);
 
+  const latestRequest = useRef(0);
   const loadWeather = useCallback(async (stationId: StationId, forceRefresh = false) => {
+    const request = ++latestRequest.current;
+    setBundle(previous => previous?.station.id === stationId ? previous : null);
     setRefreshing(true);
     setWeatherError(null);
     try {
@@ -126,14 +129,17 @@ export default function App() {
         skyguardApi.getStationWeather(stationId, forceRefresh),
         skyguardApi.getWeatherSummary(forceRefresh),
       ]);
+      if (request !== latestRequest.current) return;
       setBundle(stationBundle);
       setSummaries(Array.isArray(summaryRes?.summaries) ? summaryRes.summaries : []);
     } catch (err) {
+      if (request !== latestRequest.current) return;
       setWeatherError(
-        err instanceof Error ? err.message : 'Unable to retrieve live Batanes weather telemetry.'
+        err instanceof TypeError ? 'Weather provider unreachable. Check your connection and select Refresh.' :
+          err instanceof Error ? err.message : 'Unable to retrieve live Batanes weather telemetry.'
       );
     } finally {
-      setRefreshing(false);
+      if (request === latestRequest.current) setRefreshing(false);
     }
   }, []);
 

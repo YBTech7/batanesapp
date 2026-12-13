@@ -1,15 +1,30 @@
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Server } from 'node:http';
 import { createApiApp } from '../server/app.ts';
 import { validateAdapterEndpointUrl } from '../server/services/airlineAdapters.ts';
 import { validateProductionEnvironment } from '../server/services/databaseService.ts';
 import { containsProhibitedFlightDeclaration } from '../server/services/geminiService.ts';
 
+import { weatherFixture } from './weatherFixture.ts';
+
 let server: Server;
 let baseUrl: string;
 
 beforeAll(async () => {
+  if (process.env.LIVE_WEATHER_TESTS !== '1') {
+    const nativeFetch = globalThis.fetch;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (['api.open-meteo.com', 'marine-api.open-meteo.com'].includes(url.hostname)) {
+        return Response.json(weatherFixture(url));
+      }
+      if (url.hostname === 'aviationweather.gov') return Response.json([]);
+      if (url.hostname === 'api.rainviewer.com') return Response.json({ radar: { past: [] } });
+      if (url.hostname === 'gibs.earthdata.nasa.gov') return new Response(null, { status: 503 });
+      return nativeFetch(input, init);
+    });
+  }
   const app = createApiApp();
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', () => {
@@ -21,6 +36,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  vi.restoreAllMocks();
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
