@@ -7,11 +7,26 @@
     --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-sans: 'Public Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+    /* Batanes SkyGuard AI / Y & B Technology Brand Palette */
+    --brand-navy: #08243B;
+    --brand-ocean: #0F4C81;
+    --brand-teal: #006E70;
+    --brand-mint: #70E9CE;
+    --brand-cloud: #F0F5F6;
+    --brand-amber: #FFD177;
   }
 
   body {
     font-family: var(--font-sans);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    background-color: var(--brand-cloud);
+    color: var(--brand-navy);
+  }
+
+  .dark body {
+    background-color: #061726;
+    color: #f1f5f9;
   }
 
   h1, h2, h3, h4 {
@@ -32,20 +47,37 @@
 /* Leaflet overrides for clean crisp aviation map controls */
 .leaflet-container {
   font-family: var(--font-sans);
-  background: #0f172a;
+  background: #08243B;
   z-index: 1;
 }
 
 .leaflet-popup-content-wrapper {
   border-radius: 0.5rem;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 4px 16px rgba(8, 36, 59, 0.18);
 }
 
 .dark .leaflet-popup-content-wrapper,
 .dark .leaflet-popup-tip {
-  background: #0f172a;
+  background: #08243B;
   color: #f1f5f9;
-  border: 1px solid #1e293b;
+  border: 1px solid #1e3a5f;
+}
+
+@media print {
+  header,
+  nav,
+  footer,
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #08243B !important;
+  }
+  main {
+    padding: 0 !important;
+    max-width: 100% !important;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

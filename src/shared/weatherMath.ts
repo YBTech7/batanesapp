@@ -89,6 +89,59 @@ export const BATANES_STATIONS: BatanesStation[] = [
   },
 ];
 
+export const FLIGHT_AIRPORTS: import('./types.ts').FlightAirportSpec[] = [
+  {
+    code: 'MNL',
+    icao: 'RPLL',
+    name: 'Ninoy Aquino International Airport (Manila)',
+    city: 'Metro Manila',
+    lat: 14.5086,
+    lon: 121.0194,
+    elevationM: 23,
+    runwayHeadingDeg: 60,
+    runwayLabel: '06/24',
+  },
+  {
+    code: 'CRK',
+    icao: 'RPLC',
+    name: 'Clark International Airport (Pampanga)',
+    city: 'Clark, Pampanga',
+    lat: 15.186,
+    lon: 120.5603,
+    elevationM: 148,
+    runwayHeadingDeg: 20,
+    runwayLabel: '02/20',
+  },
+  {
+    code: 'BSO',
+    icao: 'RPUO',
+    name: 'Basco Airport (Batanes)',
+    city: 'Basco, Batanes',
+    lat: 20.4513,
+    lon: 121.9799,
+    elevationM: 89,
+    runwayHeadingDeg: 60,
+    runwayLabel: '06/24',
+    stationId: 'basco_airport',
+  },
+  {
+    code: 'RPUY',
+    icao: 'RPUY',
+    name: 'Itbayat Airport (Batanes)',
+    city: 'Itbayat, Batanes',
+    lat: 20.7228,
+    lon: 121.8099,
+    elevationM: 121,
+    runwayHeadingDeg: 20,
+    runwayLabel: '02/20',
+    stationId: 'itbayat_airport',
+  },
+];
+
+export function getFlightAirportByCode(code: string): import('./types.ts').FlightAirportSpec {
+  return FLIGHT_AIRPORTS.find((a) => a.code === code) ?? FLIGHT_AIRPORTS[2];
+}
+
 export const FLIGHT_CORRIDORS = [
   {
     id: 'mnl-bso',

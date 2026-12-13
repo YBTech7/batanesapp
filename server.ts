@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { createApiApp } from './server/app.ts';
 import { validateProductionEnvironment } from './server/services/databaseService.ts';
+import { getPublicRuntimeConfig } from './server/services/publicService.ts';
 import {
   startAutomatedMonitoringScheduler,
   stopAutomatedMonitoringScheduler,
@@ -14,7 +15,13 @@ const PORT = Number.parseInt(process.env.PORT ?? '3000', 10) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 async function bootstrapServer() {
-  if (IS_PROD) {
+  const publicConfig = getPublicRuntimeConfig();
+  const isPublicOnlyDeployment =
+    publicConfig.publicMode &&
+    !publicConfig.privateAccountPortalEnabled &&
+    !publicConfig.adminEnabled;
+
+  if (IS_PROD && !isPublicOnlyDeployment) {
     const envCheck = validateProductionEnvironment();
     if (!envCheck.ok) {
       console.error('[Batanes SkyGuard AI 1.0] Refusing production startup with insecure configuration:');
@@ -23,6 +30,16 @@ async function bootstrapServer() {
       }
       process.exit(1);
     }
+  } else if (IS_PROD && isPublicOnlyDeployment) {
+    console.log(
+      JSON.stringify({
+        event: 'public_only_deployment_mode',
+        publicMode: true,
+        privateAccountPortalEnabled: false,
+        adminEnabled: false,
+        timestamp: new Date().toISOString(),
+      })
+    );
   }
 
   const app = createApiApp();

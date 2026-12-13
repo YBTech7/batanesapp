@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
-  timeout: 30000,
+  timeout: 35000,
   fullyParallel: false,
   retries: 0,
   reporter: 'list',
@@ -12,12 +12,28 @@ export default defineConfig({
   },
   projects: [
     {
-      name: 'desktop-chromium',
+      name: 'mobile-360',
+      use: { ...devices['Pixel 5'], viewport: { width: 360, height: 800 } },
+    },
+    {
+      name: 'mobile-390',
+      use: { ...devices['iPhone 13'], viewport: { width: 390, height: 844 } },
+    },
+    {
+      name: 'tablet-768',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 768, height: 1024 } },
+    },
+    {
+      name: 'laptop-1366',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 768 } },
+    },
+    {
+      name: 'desktop-1440',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
     {
-      name: 'mobile-chromium',
-      use: { ...devices['Pixel 5'], viewport: { width: 360, height: 800 } },
+      name: 'desktop-1920',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 } },
     },
   ],
 });

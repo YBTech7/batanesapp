@@ -549,3 +549,221 @@ export interface IntegrationHealthSnapshot {
     totalRuns: number;
   };
 }
+
+// -------------------- PUBLIC ACCESS CONVERSION 5.0 CONTRACTS --------------------
+
+export type FlightAirportCode = 'MNL' | 'CRK' | 'BSO' | 'RPUY';
+
+export interface FlightAirportSpec {
+  code: FlightAirportCode;
+  icao: string;
+  name: string;
+  city: string;
+  lat: number;
+  lon: number;
+  elevationM: number;
+  runwayHeadingDeg?: number;
+  runwayLabel?: string;
+  stationId?: StationId;
+}
+
+export interface PublicRuntimeConfig {
+  appName: string;
+  owner: string;
+  timezone: string;
+  publicMode: boolean;
+  publicLoginRequired: boolean;
+  publicWeatherEnabled: boolean;
+  publicAiEnabled: boolean;
+  publicAiMaxRequestsPerHour: number;
+  publicAiDailyLimit: number;
+  publicTripPlannerEnabled: boolean;
+  publicMapEnabled: boolean;
+  publicReportsEnabled: boolean;
+  publicAlertsEnabled: boolean;
+  publicMarineEnabled: boolean;
+  privateAccountPortalEnabled: boolean;
+  adminEnabled: boolean;
+  externalNotificationsEnabled: boolean;
+}
+
+export interface AirportSlotSnapshot {
+  airport: FlightAirportSpec;
+  fetchedAtManila: string;
+  current: CurrentWeatherTelemetry;
+  targetDate: string;
+  targetTimeManila: string | null;
+  matchedHourly: HourlyForecastPoint | null;
+  matchedDaily: DailyForecastPoint | null;
+  runwayWind: RunwayWindAnalysis | null;
+  officialMetar: MetarObservation | null;
+  risk: WeatherRiskBreakdown;
+  dataAvailabilityNote: string;
+}
+
+export interface AirportComparisonResponse {
+  generatedAtIso: string;
+  generatedAtManila: string;
+  travelDate: string;
+  departureTime: string | null;
+  arrivalTime: string | null;
+  flightNumberOptional: string;
+  departure: AirportSlotSnapshot;
+  arrival: AirportSlotSnapshot;
+  comparison: {
+    tempDiffC: number | null;
+    windDiffKt: number | null;
+    gustDiffKt: number | null;
+    rainDiffMm: number | null;
+    visibilityDiffKm: number | null;
+  };
+  officialFlightStatusNote: string;
+  aiBriefing: AIAnalysisRecord | null;
+  complianceDisclaimer: string;
+}
+
+export interface SessionTripInput {
+  id: string;
+  title: string;
+  departureCode: FlightAirportCode;
+  destinationCode: FlightAirportCode;
+  departureDate: string;
+  returnDate: string;
+  departureTime: string;
+  arrivalTime: string;
+  flightNumberOptional: string;
+  preferences: {
+    includeMarine: boolean;
+    lightPacking: boolean;
+    outdoorPhotography: boolean;
+    familyTravel: boolean;
+  };
+}
+
+export interface AlternativeDateOption {
+  dateKey: string;
+  manilaDateLabel: string;
+  weekdayShort: string;
+  departureCondition: string;
+  destinationCondition: string;
+  destTempMaxC: number | null;
+  destTempMinC: number | null;
+  destMaxWindKt: number | null;
+  destMaxGustKt: number | null;
+  destRainMm: number | null;
+  destWaveMaxM: number | null;
+  advisoryBand: AdvisoryBand;
+}
+
+export interface PublicTravelBriefingResponse {
+  generatedAtIso: string;
+  generatedAtManila: string;
+  trip: SessionTripInput;
+  departureWeather: AirportSlotSnapshot;
+  destinationWeather: AirportSlotSnapshot;
+  returnDayWeather: DailyForecastPoint | null;
+  marineSummary: MaritimeCondition | null;
+  recommendedClothing: string[];
+  packingChecklist: string[];
+  preparationReminders: string[];
+  relevantAdvisories: PublicWeatherAlert[];
+  alternativeDates: AlternativeDateOption[];
+  aiBriefing: AIAnalysisRecord | null;
+  complianceDisclaimer: string;
+}
+
+export type PublicAlertCategory =
+  | 'aviation'
+  | 'marine'
+  | 'rainfall'
+  | 'wind'
+  | 'thunderstorms'
+  | 'tropical_cyclones';
+
+export interface PublicWeatherAlert {
+  id: string;
+  title: string;
+  category: PublicAlertCategory;
+  kind: 'official_source' | 'meteorological_indicator' | 'forecast_revision';
+  severity: AdvisoryBand;
+  affectedLocation: string;
+  issuedAtManila: string;
+  expiresAtManila: string | null;
+  source: string;
+  officialSourceUrl: string;
+  status: 'Active' | 'Monitoring' | 'Unavailable — Official Portal Required';
+  explanation: string;
+}
+
+export interface PublicWeatherAlertsResponse {
+  generatedAtIso: string;
+  generatedAtManila: string;
+  officialNotice: string;
+  alerts: PublicWeatherAlert[];
+  metars: MetarObservation[];
+}
+
+export interface MarineHourlyPoint {
+  timeIso: string;
+  manilaLabel: string;
+  manilaDateKey: string;
+  waveHeightM: number | null;
+  waveDirectionDeg: number | null;
+  wavePeriodS: number | null;
+  swellHeightM: number | null;
+  swellDirectionDeg: number | null;
+  seaSurfaceTempC: number | null;
+  windSpeedKt: number | null;
+  windGustsKt: number | null;
+}
+
+export interface PublicMarineStationReport {
+  station: BatanesStation;
+  observedAtManila: string;
+  marineAvailable: boolean;
+  maritime: MaritimeCondition;
+  swellDirectionDeg: number | null;
+  swellDirectionCardinal: string;
+  seaSurfaceTempC: number | null;
+  windSpeedKt: number | null;
+  windGustsKt: number | null;
+  windCardinal: string;
+  hourly48h: MarineHourlyPoint[];
+  limitationsNote: string;
+}
+
+export interface PublicMarineWeatherResponse {
+  generatedAtIso: string;
+  generatedAtManila: string;
+  provider: string;
+  maritimeComplianceNotice: string;
+  stations: PublicMarineStationReport[];
+}
+
+export type PublicReportType =
+  | 'current_weather'
+  | 'hourly_weather'
+  | 'three_day_forecast'
+  | 'seven_day_forecast'
+  | 'airport_comparison'
+  | 'travel_briefing'
+  | 'marine_weather'
+  | 'public_advisories'
+  | 'ai_travel_report';
+
+export interface PublicReportPayload {
+  reportType: PublicReportType;
+  title: string;
+  generatedAtManila: string;
+  selectedLocations: string[];
+  forecastDates: string;
+  dataSources: string[];
+  dataFreshness: string;
+  summary: string;
+  sections: { heading: string; lines: string[] }[];
+  tableHeaders?: string[];
+  tableRows?: string[][];
+  advisories: string[];
+  disclaimer: string;
+}
+

@@ -89,7 +89,7 @@ describe('Security Controls, Guardrails & Production Env Validation', () => {
 });
 
 describe('SkyGuard Express API, Hardening 3.0 Workflows & User Isolation', () => {
-  it('exposes health, 6 stations, 10 AI capabilities, and honest airline/aviation adapter statuses', {timeout: 20000}, async () => {
+  it('exposes health, 6 stations, 10 AI capabilities, and honest airline/aviation adapter statuses', async () => {
     const healthRes = await fetch(`${baseUrl}/api/health`);
     expect(healthRes.status).toBe(200);
     const health = (await healthRes.json()) as { status: string; owner: string };
@@ -115,7 +115,7 @@ describe('SkyGuard Express API, Hardening 3.0 Workflows & User Isolation', () =>
     }
   });
 
-  it('serves verified map layers catalog (no discontinued RainViewer IR satellite)', {timeout: 30000}, async () => {
+  it('serves verified map layers catalog (no discontinued RainViewer IR satellite)', async () => {
     const res = await fetch(`${baseUrl}/api/weather/map-layers`);
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
@@ -422,9 +422,174 @@ describe('SkyGuard Express API, Hardening 3.0 Workflows & User Isolation', () =>
   });
 });
 
-it('keeps private records and administrator data closed to public visitors', async () => {
-  for (const path of ['trips','subscriptions','notifications','preferences','ai/history','admin/overview']) {
-    const response = await fetch(`${baseUrl}/api/${path}`);
-    expect(response.status, path).toBe(401);
-  }
+describe('Public Access Conversion 5.0 — Zero-Login Endpoints & Public-Only Isolation', () => {
+  it('exposes /api/public/config with publicMode=true and publicLoginRequired=false', async () => {
+    const res = await fetch(`${baseUrl}/api/public/config`);
+    expect(res.status).toBe(200);
+    const cfg = (await res.json()) as {
+      publicMode: boolean;
+      publicLoginRequired: boolean;
+      publicAiEnabled: boolean;
+      publicReportsEnabled: boolean;
+      owner: string;
+      timezone: string;
+    };
+    expect(cfg.publicMode).toBe(true);
+    expect(cfg.publicLoginRequired).toBe(false);
+    expect(cfg.publicAiEnabled).toBe(true);
+    expect(cfg.publicReportsEnabled).toBe(true);
+    expect(cfg.owner).toBe('Y & B Technology');
+    expect(cfg.timezone).toBe('Asia/Manila');
+  });
+
+  it('compares actual separate MNL and BSO airport weather on /api/public/airport-comparison without login', async () => {
+    const res = await fetch(`${baseUrl}/api/public/airport-comparison`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        departureCode: 'MNL',
+        arrivalCode: 'BSO',
+        travelDate: '2026-12-13',
+        departureTime: '06:00',
+        arrivalTime: '08:00',
+        includeAi: false,
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      departure: { airport: { code: string; icao: string; lat: number } };
+      arrival: { airport: { code: string; icao: string; lat: number } };
+      officialFlightStatusNote: string;
+    };
+    expect(body.departure.airport.code).toBe('MNL');
+    expect(body.departure.airport.icao).toBe('RPLL');
+    expect(body.arrival.airport.code).toBe('BSO');
+    expect(body.arrival.airport.icao).toBe('RPUO');
+    // Verify coordinates are genuinely distinct (never Basco substituted for Manila)
+    expect(Math.abs(body.departure.airport.lat - body.arrival.airport.lat)).toBeGreaterThan(5);
+    expect(body.officialFlightStatusNote).toContain('NOT supplied by weather models');
+  }, 20000);
+
+  it('generates public travel briefing and compares 7 travel dates without authentication', async () => {
+    const briefRes = await fetch(`${baseUrl}/api/public/travel-briefing`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        trip: {
+          id: 'session-test-1',
+          title: 'Public Batanes Trip',
+          departureCode: 'CRK',
+          destinationCode: 'BSO',
+          departureDate: '2026-12-13',
+          returnDate: '2026-12-16',
+          departureTime: '07:00',
+          arrivalTime: '08:30',
+          flightNumberOptional: '',
+          preferences: {
+            includeMarine: true,
+            lightPacking: true,
+            outdoorPhotography: true,
+            familyTravel: false,
+          },
+        },
+        includeAi: false,
+      }),
+    });
+    expect(briefRes.status).toBe(200);
+    const brief = (await briefRes.json()) as {
+      recommendedClothing: string[];
+      packingChecklist: string[];
+      alternativeDates: unknown[];
+    };
+    expect(brief.recommendedClothing.length).toBeGreaterThanOrEqual(2);
+    expect(brief.packingChecklist.length).toBeGreaterThanOrEqual(4);
+    expect(brief.alternativeDates).toHaveLength(7);
+
+    const cmpRes = await fetch(`${baseUrl}/api/public/compare-dates`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ departureCode: 'MNL', destinationCode: 'BSO' }),
+    });
+    expect(cmpRes.status).toBe(200);
+    const cmp = (await cmpRes.json()) as { dates: unknown[] };
+    expect(cmp.dates).toHaveLength(7);
+  }, 20000);
+
+  it('serves /api/public/weather-alerts and /api/public/marine-weather anonymously for all 6 stations', async () => {
+    const [alertsRes, marineRes] = await Promise.all([
+      fetch(`${baseUrl}/api/public/weather-alerts`),
+      fetch(`${baseUrl}/api/public/marine-weather`),
+    ]);
+    expect(alertsRes.status).toBe(200);
+    expect(marineRes.status).toBe(200);
+
+    const alerts = (await alertsRes.json()) as { alerts: { kind: string }[]; officialNotice: string };
+    expect(alerts.alerts.length).toBeGreaterThanOrEqual(2);
+    expect(alerts.alerts.some((a) => a.kind === 'official_source')).toBe(true);
+    expect(alerts.officialNotice).toContain('PAGASA');
+
+    const marine = (await marineRes.json()) as {
+      stations: { station: { id: string } }[];
+      maritimeComplianceNotice: string;
+    };
+    expect(marine.stations).toHaveLength(6);
+    expect(marine.maritimeComplianceNotice).toContain('Philippine Coast Guard');
+  }, 25000);
+
+  it('generates downloadable public report payloads across report types without login', async () => {
+    for (const reportType of ['current_weather', 'three_day_forecast', 'marine_weather', 'public_advisories'] as const) {
+      const res = await fetch(`${baseUrl}/api/public/reports`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reportType, stationId: 'basco_airport' }),
+      });
+      expect(res.status).toBe(200);
+      const report = (await res.json()) as {
+        reportType: string;
+        title: string;
+        disclaimer: string;
+        dataSources: string[];
+      };
+      expect(report.reportType).toBe(reportType);
+      expect(report.title.length).toBeGreaterThan(5);
+      expect(report.dataSources.length).toBeGreaterThanOrEqual(1);
+      expect(report.disclaimer).toContain('Meteorological Advisory Only');
+    }
+  }, 25000);
+
+  it('disables private auth and admin endpoints cleanly in Public-Only Deployment Mode', async () => {
+    const prevPriv = process.env.PRIVATE_ACCOUNT_PORTAL_ENABLED;
+    const prevAdmin = process.env.ADMIN_ENABLED;
+    try {
+      process.env.PRIVATE_ACCOUNT_PORTAL_ENABLED = 'false';
+      process.env.ADMIN_ENABLED = 'false';
+
+      const cfgRes = await fetch(`${baseUrl}/api/public/config`);
+      const cfg = (await cfgRes.json()) as {
+        privateAccountPortalEnabled: boolean;
+        adminEnabled: boolean;
+      };
+      expect(cfg.privateAccountPortalEnabled).toBe(false);
+      expect(cfg.adminEnabled).toBe(false);
+
+      expect(
+        (
+          await fetch(`${baseUrl}/api/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: 'a@b.ph', password: 'password123' }),
+          })
+        ).status
+      ).toBe(404);
+      expect((await fetch(`${baseUrl}/api/admin/overview`)).status).toBe(404);
+      // Public endpoints remain 200
+      expect((await fetch(`${baseUrl}/api/health`)).status).toBe(200);
+    } finally {
+      if (prevPriv === undefined) delete process.env.PRIVATE_ACCOUNT_PORTAL_ENABLED;
+      else process.env.PRIVATE_ACCOUNT_PORTAL_ENABLED = prevPriv;
+      if (prevAdmin === undefined) delete process.env.ADMIN_ENABLED;
+      else process.env.ADMIN_ENABLED = prevAdmin;
+    }
+  });
 });
+

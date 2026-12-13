@@ -60,6 +60,48 @@ const usageCounters: UsageCounters = {
 };
 
 const dedupeCache = new Map<string, { record: AIAnalysisRecord; expiresAt: number }>();
+const publicAiHourlyTimestamps: number[] = [];
+const publicAiDailyTimestamps: number[] = [];
+
+export function getPublicAIQuotaLimits(): { maxPerHour: number; maxPerDay: number } {
+  const maxPerHour = Number.parseInt(process.env.PUBLIC_AI_MAX_REQUESTS_PER_HOUR ?? '60', 10);
+  const maxPerDay = Number.parseInt(process.env.PUBLIC_AI_DAILY_LIMIT ?? '500', 10);
+  return {
+    maxPerHour: Number.isFinite(maxPerHour) && maxPerHour > 0 ? maxPerHour : 60,
+    maxPerDay: Number.isFinite(maxPerDay) && maxPerDay > 0 ? maxPerDay : 500,
+  };
+}
+
+function checkAndRecordPublicAiQuota(): { allowed: boolean; reason?: string } {
+  if (process.env.VITEST === 'true') {
+    return { allowed: true };
+  }
+  const now = Date.now();
+  const hourAgo = now - 60 * 60 * 1000;
+  const dayAgo = now - 24 * 60 * 60 * 1000;
+  while (publicAiHourlyTimestamps.length > 0 && publicAiHourlyTimestamps[0] < hourAgo) {
+    publicAiHourlyTimestamps.shift();
+  }
+  while (publicAiDailyTimestamps.length > 0 && publicAiDailyTimestamps[0] < dayAgo) {
+    publicAiDailyTimestamps.shift();
+  }
+  const { maxPerHour, maxPerDay } = getPublicAIQuotaLimits();
+  if (publicAiHourlyTimestamps.length >= maxPerHour) {
+    return {
+      allowed: false,
+      reason: `Public AI hourly quota (${maxPerHour}/hour) reached. Returning deterministic live telemetry digest.`,
+    };
+  }
+  if (publicAiDailyTimestamps.length >= maxPerDay) {
+    return {
+      allowed: false,
+      reason: `Public AI daily quota (${maxPerDay}/day) reached. Returning deterministic live telemetry digest.`,
+    };
+  }
+  publicAiHourlyTimestamps.push(now);
+  publicAiDailyTimestamps.push(now);
+  return { allowed: true };
+}
 
 export function getConfiguredGeminiModel(): string {
   const envModel = process.env.GEMINI_MODEL?.trim();
@@ -231,6 +273,7 @@ export async function runSkyGuardAIAnalysis(params: {
   metars?: MetarObservation[];
   trips?: SavedTrip[];
   notifications?: NotificationLogRecord[];
+  extraContext?: Record<string, unknown>;
 }): Promise<AIAnalysisRecord> {
   const capability = AI_CAPABILITIES.find((c) => c.id === params.capabilityId);
   if (!capability) {
@@ -244,6 +287,13 @@ export async function runSkyGuardAIAnalysis(params: {
   usageCounters.totalRequests += 1;
 
   // Duplicate request prevention (45-second window keyed on exact context)
+  const extraHash = params.extraContext
+    ? crypto
+        .createHash('sha256')
+        .update(JSON.stringify(params.extraContext))
+        .digest('hex')
+        .slice(0, 12)
+    : 'none';
   const dedupeKey = [
     params.capabilityId,
     params.bundle.station.id,
@@ -251,6 +301,7 @@ export async function runSkyGuardAIAnalysis(params: {
     params.bundle.current.observedAtIso,
     (params.question ?? '').trim().toLowerCase(),
     params.userId ?? 'anon',
+    extraHash,
   ].join('|');
 
   const cached = dedupeCache.get(dedupeKey);
@@ -262,7 +313,7 @@ export async function runSkyGuardAIAnalysis(params: {
   // If GEMINI_API_KEY is missing, return honest clearly-marked deterministic telemetry fallback
   if (!isGeminiConfigured()) {
     usageCounters.fallbackCount += 1;
-    const fallback = buildDeterministicFallbackSummary({
+    return buildDeterministicFallbackSummary({
       capabilityId: params.capabilityId,
       bundle: params.bundle,
       language,
@@ -273,7 +324,25 @@ export async function runSkyGuardAIAnalysis(params: {
       trips: params.trips,
       notifications: params.notifications,
     });
-    return fallback;
+  }
+
+  // Public AI spending & quota guard (hourly / daily configurable limits)
+  if (!params.userId) {
+    const quota = checkAndRecordPublicAiQuota();
+    if (!quota.allowed) {
+      usageCounters.fallbackCount += 1;
+      return buildDeterministicFallbackSummary({
+        capabilityId: params.capabilityId,
+        bundle: params.bundle,
+        language,
+        userId: null,
+        question: params.question,
+        fallbackReason: quota.reason ?? 'Public AI quota reached.',
+        summaries: params.summaries,
+        trips: params.trips,
+        notifications: params.notifications,
+      });
+    }
   }
 
   const model = getConfiguredGeminiModel();
@@ -295,6 +364,7 @@ export async function runSkyGuardAIAnalysis(params: {
     selectedItinerary: params.capabilityId === 'personalized_travel_briefing' ? params.question : undefined,
     savedTrips: (params.trips ?? []).slice(0, 5),
     recentNotifications: (params.notifications ?? []).slice(0, 8),
+    extraContext: params.extraContext ?? undefined,
     hourlyNext18h: params.bundle.hourly48h.slice(0, 18),
     daily7d: params.bundle.daily7d,
   };

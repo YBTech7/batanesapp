@@ -2,9 +2,10 @@ import { useState } from 'react';
 import {
   ArrowRight,
   Compass,
-  Moon,
-  RefreshCw,
-  Sun,
+  Download,
+  Map,
+  Plane,
+  Sparkles,
   Waves,
   Wind,
 } from 'lucide-react';
@@ -15,20 +16,32 @@ import type {
   StationWeatherBundle,
 } from '../shared/types.ts';
 import { BATANES_STATIONS, knotsToKmh } from '../shared/weatherMath.ts';
+import { skyguardApi } from '../lib/api.ts';
+import { downloadReportCsv, downloadReportPdf } from '../lib/reportExport.ts';
 import { AdvisoryLabel } from './AdvisoryBadge.tsx';
+
+export type PublicNavTab =
+  | 'overview'
+  | 'forecasts'
+  | 'map'
+  | 'flights'
+  | 'trips'
+  | 'ai'
+  | 'alerts'
+  | 'marine'
+  | 'guide'
+  | 'help';
 
 interface OverviewViewProps {
   bundle: StationWeatherBundle | null;
   summaries: StationSummarySnapshot[];
   selectedStation: StationId;
   onSelectStation: (id: StationId) => void;
-  onRefresh: () => void;
-  refreshing: boolean;
   error: string | null;
-  darkMode: boolean;
-  onToggleDarkMode: () => void;
   windUnit: 'kt' | 'kmh';
-  onNavigateTab: (tab: 'forecasts' | 'map' | 'ai' | 'flights' | 'trips') => void;
+  onToggleWindUnit: () => void;
+  language: 'en' | 'fil';
+  onNavigateTab: (tab: PublicNavTab) => void;
 }
 
 const HERO_IMAGE = '/src/assets/images/batanes_basco_hero_1797136016073.jpg';
@@ -96,8 +109,6 @@ function RunwayCompassSvg({
       <text x="11" y="93" textAnchor="middle" className="fill-current text-[10px] font-mono">
         W
       </text>
-
-      {/* Runway Strip rotated to primary heading */}
       <g transform={`rotate(${runway.primaryHeadingDeg} 90 90)`}>
         <rect
           x="84"
@@ -105,8 +116,8 @@ function RunwayCompassSvg({
           width="12"
           height="112"
           rx="1.5"
-          className="fill-slate-800 dark:fill-slate-200"
-          fillOpacity="0.85"
+          className="fill-[#08243B] dark:fill-slate-200"
+          fillOpacity="0.88"
         />
         <line
           x1="90"
@@ -119,22 +130,20 @@ function RunwayCompassSvg({
           strokeDasharray="5 5"
         />
       </g>
-
-      {/* Wind Vector coming FROM windDirDeg toward center */}
       <g transform={`rotate(${windDirDeg} 90 90)`}>
         <line
           x1="90"
           y1="20"
           x2="90"
           y2="78"
-          stroke="#0F4C81"
-          className="dark:stroke-sky-400"
+          stroke="#006E70"
+          className="dark:stroke-[#70E9CE]"
           strokeWidth="2.5"
           strokeLinecap="round"
         />
-        <polygon points="90,82 84,68 96,68" className="fill-[#0F4C81] dark:fill-sky-400" />
+        <polygon points="90,82 84,68 96,68" className="fill-[#006E70] dark:fill-[#70E9CE]" />
       </g>
-      <circle cx="90" cy="90" r="3.5" className="fill-slate-900 dark:fill-white" />
+      <circle cx="90" cy="90" r="3.5" className="fill-[#08243B] dark:fill-white" />
     </svg>
   );
 }
@@ -144,60 +153,213 @@ export function OverviewView({
   summaries,
   selectedStation,
   onSelectStation,
-  onRefresh,
-  refreshing,
   error,
-  darkMode,
-  onToggleDarkMode,
   windUnit,
+  onToggleWindUnit,
+  language,
   onNavigateTab,
 }: OverviewViewProps) {
   const [heroImgError, setHeroImgError] = useState(false);
   const [secondaryImgError, setSecondaryImgError] = useState(false);
+  const [downloadingReport, setDownloadingReport] = useState(false);
+  const safeSummaries = Array.isArray(summaries) ? summaries : [];
+  const safeDrivers = Array.isArray(bundle?.risk?.primaryDrivers)
+    ? bundle.risk.primaryDrivers
+    : [];
+
+  const handleQuickReport = async (format: 'pdf' | 'csv') => {
+    setDownloadingReport(true);
+    try {
+      const report = await skyguardApi.generatePublicReport({
+        reportType: 'current_weather',
+        stationId: selectedStation,
+      });
+      if (format === 'pdf') downloadReportPdf(report);
+      else downloadReportCsv(report);
+    } finally {
+      setDownloadingReport(false);
+    }
+  };
 
   return (
     <div className="space-y-8">
-      {/* Workspace Utility Bar: Station Selector + Refresh + Theme Toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800">
+      {/* Public Hero Stage — Exact Public Access Conversion 5.0 Identity & 4 Primary Actions */}
+      <section className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-[#08243B] min-h-[340px] flex flex-col justify-end">
+        {!heroImgError ? (
+          <img
+            src={HERO_IMAGE}
+            alt="Aerial view of Basco Airport and Mount Iraya in Batanes, Philippines"
+            referrerPolicy="no-referrer"
+            onError={() => setHeroImgError(true)}
+            className="absolute inset-0 w-full h-full object-cover"
+          />
+        ) : (
+          <div className="absolute inset-0 bg-gradient-to-br from-[#08243B] via-[#0F4C81] to-[#006E70] flex items-center justify-center">
+            <Compass className="w-16 h-16 text-[#70E9CE]/40" />
+          </div>
+        )}
+        <div className="absolute inset-0 bg-gradient-to-r from-[#08243B]/95 via-[#08243B]/80 to-[#08243B]/45" />
+
+        <div className="relative z-10 p-6 sm:p-8 lg:p-10 text-white grid grid-cols-1 lg:grid-cols-12 gap-6 items-end">
+          <div className="lg:col-span-8 space-y-4">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#70E9CE] font-medium">
+              <span>Y &amp; B TECHNOLOGY</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {language === 'fil'
+                  ? 'Bukas sa Publiko · Walang Login'
+                  : 'Open Public Intelligence · Asia/Manila (PHT)'}
+              </span>
+              {bundle && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono-tabular text-slate-200">
+                    {bundle.station.name} ({bundle.station.lat.toFixed(3)}°N,{' '}
+                    {bundle.station.lon.toFixed(3)}°E)
+                  </span>
+                </>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
+                BATANES SKYGUARD AI
+              </h1>
+              <p className="text-sm sm:text-base text-slate-200 max-w-2xl leading-relaxed">
+                {language === 'fil'
+                  ? 'AI-Powered na Panahon, Paglipad, at Gabay sa Paglalakbay para sa Batanes, Pilipinas'
+                  : 'AI-Powered Weather and Travel Intelligence for Batanes, Philippines'}
+              </p>
+            </div>
+
+            {/* 4 Primary Public Action Buttons */}
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => onNavigateTab('flights')}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-lg bg-[#0F4C81] hover:bg-[#1460a3] text-white border border-white/15 transition-colors cursor-pointer"
+              >
+                <Plane className="w-4 h-4" />
+                <span>Check Flight Weather</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('map')}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-lg bg-[#006E70] hover:bg-[#008688] text-white border border-white/15 transition-colors cursor-pointer"
+              >
+                <Map className="w-4 h-4" />
+                <span>Explore Weather Map</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('trips')}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-lg bg-[#FFD177] hover:bg-[#f7c35c] text-[#08243B] transition-colors cursor-pointer"
+              >
+                <span>Plan My Trip</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('ai')}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-lg bg-white/12 hover:bg-white/22 text-white border border-white/25 transition-colors cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4 text-[#70E9CE]" />
+                <span>Generate AI Briefing</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Live Featured Station Snapshot Card */}
+          <div className="lg:col-span-4 rounded-xl bg-[#08243B]/80 backdrop-blur-sm border border-white/15 p-5 space-y-3">
+            {bundle ? (
+              <>
+                <div className="flex items-center justify-between text-xs text-slate-300">
+                  <span className="font-semibold text-white">{bundle.station.name}</span>
+                  <AdvisoryLabel band={bundle.risk.overallBand} className="text-xs" />
+                </div>
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="text-4xl font-bold font-mono-tabular text-white">
+                    {bundle.current.temperatureC !== null
+                      ? `${bundle.current.temperatureC.toFixed(1)}°C`
+                      : 'N/A'}
+                  </span>
+                  <div className="text-right text-xs">
+                    <div className="font-semibold text-[#70E9CE]">
+                      {bundle.current.conditionLabel}
+                    </div>
+                    <div className="text-slate-300 font-mono-tabular">
+                      Feels {fmtNum(bundle.current.apparentTemperatureC, 1, '°C')} · RH{' '}
+                      {fmtNum(bundle.current.relativeHumidityPct, 0, '%')}
+                    </div>
+                  </div>
+                </div>
+                <div className="pt-2 border-t border-white/15 flex items-center justify-between text-[11px] font-mono-tabular text-slate-300">
+                  <span>Wind {fmtWind(bundle.current.windSpeedKt, bundle.current.windSpeedKmh, windUnit)}</span>
+                  <span>Updated {bundle.current.observedAtManila}</span>
+                </div>
+              </>
+            ) : (
+              <div className="text-xs text-slate-300 py-4">
+                Connecting to live Open-Meteo &amp; NOAA Batanes telemetry...
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Station Switcher & Quick Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+        <div
+          className="flex flex-wrap items-center gap-1 p-1 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800"
+          role="tablist"
+          aria-label="Select Batanes Weather Station"
+        >
           {BATANES_STATIONS.map((st) => {
             const active = st.id === selectedStation;
             return (
               <button
                 key={st.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => onSelectStation(st.id)}
                 className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-[#0F4C81] text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
                 {st.municipality}
-                <span className="ml-1.5 font-mono-tabular text-[11px] opacity-70">{st.code}</span>
+                <span className="ml-1.5 font-mono-tabular text-[11px] opacity-80">{st.code}</span>
               </button>
             );
           })}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={onRefresh}
-            disabled={refreshing}
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+            onClick={onToggleWindUnit}
+            className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            <span>{refreshing ? 'Refreshing...' : 'Refresh Live Feed'}</span>
+            Wind Unit: <span className="font-mono-tabular font-semibold">{windUnit === 'kt' ? 'Knots (kt)' : 'km/h'}</span>
           </button>
           <button
             type="button"
-            onClick={onToggleDarkMode}
-            aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            disabled={downloadingReport}
+            onClick={() => void handleQuickReport('pdf')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-[#0F4C81] dark:text-[#70E9CE] hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
           >
-            {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-            <span>{darkMode ? 'Light' : 'Dark'}</span>
+            <Download className="w-3.5 h-3.5" />
+            <span>Weather PDF</span>
+          </button>
+          <button
+            type="button"
+            disabled={downloadingReport}
+            onClick={() => void handleQuickReport('csv')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+          >
+            <span>CSV</span>
           </button>
         </div>
       </div>
@@ -211,204 +373,14 @@ export function OverviewView({
         </div>
       )}
 
-      {/* Hero Atmospheric Stage (2-Column Balanced Split) */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <div className="lg:col-span-7 relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 min-h-[320px] bg-slate-900 flex flex-col justify-end">
-          {!heroImgError ? (
-            <img
-              src={HERO_IMAGE}
-              alt="Aerial view of Basco Airport and Mount Iraya in Batanes, Philippines"
-              referrerPolicy="no-referrer"
-              onError={() => setHeroImgError(true)}
-              className="absolute inset-0 w-full h-full object-cover"
-            />
-          ) : (
-            <div className="absolute inset-0 bg-gradient-to-br from-slate-800 to-slate-950 flex items-center justify-center">
-              <Compass className="w-12 h-12 text-slate-500" />
-            </div>
-          )}
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/92 via-slate-950/48 to-slate-950/15" />
-
-          <div className="relative z-10 p-6 sm:p-8 text-white space-y-4">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-200">
-              <span>Y &amp; B Technology</span>
-              <span aria-hidden="true">·</span>
-              <span>Batanes Province, Philippines</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono-tabular">
-                {bundle
-                  ? `${bundle.station.lat.toFixed(4)}°N, ${bundle.station.lon.toFixed(4)}°E`
-                  : '20.4513°N, 121.9799°E'}
-              </span>
-            </div>
-
-            <div className="space-y-1">
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                {bundle ? bundle.station.name : 'Loading Batanes Station Telemetry...'}
-              </h1>
-              <p className="text-sm text-slate-200 max-w-xl">
-                {bundle
-                  ? `${bundle.station.description} Model timestamp ${bundle.current.observedAtManila}.`
-                  : 'Connecting to live Open-Meteo meteorological and marine wave feeds for Asia/Manila.'}
-              </p>
-            </div>
-
-            {bundle && (
-              <div className="flex flex-wrap items-end justify-between gap-4 pt-2 border-t border-white/15">
-                <div className="flex items-baseline gap-4">
-                  <span className="text-4xl sm:text-5xl font-bold font-mono-tabular tracking-tight">
-                    {bundle.current.temperatureC !== null
-                      ? `${bundle.current.temperatureC.toFixed(1)}°C`
-                      : 'N/A'}
-                  </span>
-                  <div className="text-sm text-slate-200">
-                    <div className="font-medium text-white">{bundle.current.conditionLabel}</div>
-                    <div className="text-xs text-slate-300 font-mono-tabular">
-                      Feels {fmtNum(bundle.current.apparentTemperatureC, 1, '°C')} · RH{' '}
-                      {fmtNum(bundle.current.relativeHumidityPct, 0, '%')}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab('ai')}
-                    className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-[#0F4C81] hover:bg-[#135d9e] text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <span>Run AI Weather Briefing</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab('trips')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-white/15 hover:bg-white/25 text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <span>Plan Batanes Trip</span>
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Right Panel: Meteorological Severity, Data Distinction & Provider Freshness */}
-        <div className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col justify-between gap-4">
-          {bundle ? (
-            <>
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-                  <span>Meteorological Condition Band</span>
-                  <span className="font-mono-tabular">Severity {bundle.risk.severityIndex}/100</span>
-                </div>
-                <div className="flex items-baseline justify-between gap-4">
-                  <AdvisoryLabel band={bundle.risk.overallBand} className="text-xl font-bold" />
-                  <span className="text-xs font-mono-tabular text-slate-500 dark:text-slate-400">
-                    {fmtNum(bundle.current.surfacePressureHpa, 1, ' hPa')}
-                  </span>
-                </div>
-                <ul className="space-y-1.5 text-sm text-slate-700 dark:text-slate-300 pt-1">
-                  {bundle.risk.primaryDrivers.map((driver) => (
-                    <li key={driver} className="leading-snug">
-                      {driver}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* Transparent Factor Breakdown */}
-              <div className="space-y-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
-                {[
-                  { label: 'Surface Wind & Gusts', value: bundle.risk.windFactor },
-                  { label: 'Runway Crosswind', value: bundle.risk.crosswindFactor },
-                  { label: 'Precipitation Rate', value: bundle.risk.precipitationFactor },
-                  { label: 'Marine Swell & Seas', value: bundle.risk.marineFactor },
-                ].map((factor) => (
-                  <div key={factor.label} className="space-y-1">
-                    <div className="flex justify-between text-xs">
-                      <span className="text-slate-600 dark:text-slate-400">{factor.label}</span>
-                      <span className="font-mono-tabular text-slate-900 dark:text-slate-100">
-                        {factor.value}%
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-[#0F4C81] dark:bg-sky-400 transition-all duration-300"
-                        style={{ width: `${Math.max(3, factor.value)}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Observation vs Model Distinction & Freshness */}
-              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
-                <div>
-                  <span className="font-semibold text-slate-800 dark:text-slate-200">
-                    Data Distinction:
-                  </span>{' '}
-                  {bundle.dataDistinctionNote}
-                </div>
-                <div className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
-                  Feed age: {bundle.providerFreshness.openMeteoAgeSeconds}s · Marine:{' '}
-                  {bundle.providerFreshness.marineStatus} · METAR:{' '}
-                  {bundle.providerFreshness.metarStatus}
-                </div>
-                <p className="leading-relaxed pt-1">{bundle.risk.aviationComplianceNotice}</p>
-              </div>
-            </>
-          ) : (
-            <div className="space-y-4 animate-pulse">
-              <div className="h-4 w-40 bg-slate-200 dark:bg-slate-800 rounded" />
-              <div className="h-8 w-32 bg-slate-200 dark:bg-slate-800 rounded" />
-              <div className="h-24 w-full bg-slate-100 dark:bg-slate-800 rounded" />
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* Forecast Revision Change Strip & Official METAR (if reporting) */}
-      {bundle && (bundle.revisionDelta || bundle.officialMetar) && (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-          {bundle.revisionDelta && (
-            <div className="space-y-0.5">
-              <div className="font-semibold text-slate-900 dark:text-white">
-                {bundle.revisionDelta.significantChange
-                  ? 'Forecast Change Detected'
-                  : 'Forecast Revision Comparison'}{' '}
-                <span className="font-normal text-slate-500 dark:text-slate-400">
-                  (vs. {bundle.revisionDelta.comparedToManila})
-                </span>
-              </div>
-              <div className="text-slate-600 dark:text-slate-400 font-mono-tabular">
-                {bundle.revisionDelta.summary}
-              </div>
-            </div>
-          )}
-          {bundle.officialMetar && (
-            <div className="text-right">
-              <div className="font-semibold text-emerald-700 dark:text-emerald-400">
-                Official METAR ({bundle.officialMetar.icaoId}) ·{' '}
-                {bundle.officialMetar.observedAtManila}
-              </div>
-              <div className="font-mono-tabular text-[11px] text-slate-600 dark:text-slate-400">
-                {bundle.officialMetar.rawOb}
-              </div>
-            </div>
-          )}
-        </section>
-      )}
-
       {/* 4-Column Full-Width Telemetry Strip */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-1.5">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Wind &amp; Gusts</div>
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-2xl font-bold font-mono-tabular text-slate-900 dark:text-white">
-              {bundle
-                ? fmtWind(bundle.current.windSpeedKt, bundle.current.windSpeedKmh, windUnit)
-                : '—'}
-            </span>
+          <div className="text-xs text-slate-500 dark:text-slate-400">Wind Speed &amp; Gusts</div>
+          <div className="text-2xl font-bold font-mono-tabular text-[#08243B] dark:text-white">
+            {bundle
+              ? fmtWind(bundle.current.windSpeedKt, bundle.current.windSpeedKmh, windUnit)
+              : '—'}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 font-mono-tabular">
             {bundle
@@ -423,16 +395,14 @@ export function OverviewView({
 
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-1.5">
           <div className="text-xs text-slate-500 dark:text-slate-400">
-            Visibility, Clouds &amp; Storm
+            Rain, Visibility &amp; Clouds
           </div>
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-2xl font-bold font-mono-tabular text-slate-900 dark:text-white">
-              {bundle && bundle.current.visibilityM !== null
-                ? `${(bundle.current.visibilityM / 1000).toFixed(1)} km`
-                : bundle
-                  ? 'Unavailable'
-                  : '—'}
-            </span>
+          <div className="text-2xl font-bold font-mono-tabular text-[#08243B] dark:text-white">
+            {bundle && bundle.current.visibilityM !== null
+              ? `${(bundle.current.visibilityM / 1000).toFixed(1)} km`
+              : bundle
+                ? 'Unavailable'
+                : '—'}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 font-mono-tabular">
             {bundle
@@ -440,24 +410,21 @@ export function OverviewView({
                   bundle.current.precipitationMm,
                   1,
                   ' mm/h'
-                )} · Storm: ${bundle.current.thunderstormRisk}`
+                )} (${fmtNum(bundle.current.precipitationProbabilityPct, 0, '%')})`
               : 'Loading...'}
           </div>
         </div>
 
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-1.5">
           <div className="text-xs text-slate-500 dark:text-slate-400">
-            Dew Point, Heat &amp; Daylight
+            Pressure, Dew Point &amp; Daylight
           </div>
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-2xl font-bold font-mono-tabular text-slate-900 dark:text-white">
-              {bundle ? fmtNum(bundle.current.dewPointC, 1, '°C') : '—'}
-            </span>
-            <span className="text-xs text-slate-500">DP</span>
+          <div className="text-2xl font-bold font-mono-tabular text-[#08243B] dark:text-white">
+            {bundle ? fmtNum(bundle.current.surfacePressureHpa, 1, ' hPa') : '—'}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 font-mono-tabular">
             {bundle
-              ? `Heat ${fmtNum(bundle.current.heatIndexC, 1, '°C')} · Sun ${
+              ? `DP ${fmtNum(bundle.current.dewPointC, 1, '°C')} · Sun ${
                   bundle.current.sunriseManila?.replace(' PHT', '') ?? '—'
                 }–${bundle.current.sunsetManila ?? '—'}`
               : 'Loading...'}
@@ -465,175 +432,221 @@ export function OverviewView({
         </div>
 
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-1.5">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Luzon Strait Sea State</div>
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-2xl font-bold font-mono-tabular text-slate-900 dark:text-white">
-              {bundle && bundle.maritime.waveHeightM !== null
-                ? `${bundle.maritime.waveHeightM.toFixed(2)} m`
-                : bundle
-                  ? 'Unavailable'
-                  : '—'}
-            </span>
+          <div className="text-xs text-slate-500 dark:text-slate-400">
+            Luzon Strait Sea &amp; Storm Risk
+          </div>
+          <div className="text-2xl font-bold font-mono-tabular text-[#08243B] dark:text-white">
+            {bundle && bundle.maritime.waveHeightM !== null
+              ? `${bundle.maritime.waveHeightM.toFixed(2)} m`
+              : bundle
+                ? 'Unavailable'
+                : '—'}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400">
             {bundle
-              ? `Douglas ${bundle.maritime.douglasScale ?? '—'} (${bundle.maritime.douglasLabel}) · Force ${
-                  bundle.maritime.beaufortForce ?? '—'
-                }`
+              ? `Douglas ${bundle.maritime.douglasScale ?? '—'} (${bundle.maritime.douglasLabel}) · T-Storm: ${bundle.current.thunderstormRisk}`
               : 'Loading...'}
           </div>
         </div>
       </section>
 
-      {/* Runway Vector Analysis & Maritime Channel Panel */}
+      {/* Meteorological Severity, Data Distinction & Runway / Maritime Split */}
       {bundle && (
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          {/* Runway Crosswind Component */}
-          <div className="lg:col-span-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col justify-between gap-4">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                  {bundle.runwayWind
-                    ? `Runway ${bundle.runwayWind.runwayLabel} Wind Component Analysis`
-                    : 'Coastal Surface Wind Vector'}
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Trigonometric wind decomposition referenced to station orientation
-                </p>
+          {/* Condition Drivers & Model vs Observation Distinction */}
+          <div className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col justify-between gap-4">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                <span>Meteorological Condition Band</span>
+                <span className="font-mono-tabular">Severity {bundle.risk.severityIndex}/100</span>
               </div>
-              <Wind className="w-4 h-4 text-slate-400 shrink-0" />
+              <div className="flex items-baseline justify-between gap-4">
+                <AdvisoryLabel band={bundle.risk.overallBand} className="text-xl font-bold" />
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('alerts')}
+                  className="text-xs font-semibold text-[#0F4C81] dark:text-[#70E9CE] hover:underline cursor-pointer"
+                >
+                  Open Weather Alerts →
+                </button>
+              </div>
+              <ul className="space-y-1.5 text-sm text-slate-700 dark:text-slate-300 pt-1">
+                {safeDrivers.map((driver) => (
+                  <li key={driver} className="leading-snug">
+                    • {driver}
+                  </li>
+                ))}
+              </ul>
             </div>
 
-            {bundle.runwayWind &&
-            bundle.current.windDirectionDeg !== null &&
-            bundle.current.windSpeedKt !== null ? (
-              <div className="flex flex-col sm:flex-row items-center gap-6">
-                <RunwayCompassSvg
-                  runway={bundle.runwayWind}
-                  windDirDeg={bundle.current.windDirectionDeg}
-                  windKt={bundle.current.windSpeedKt}
-                />
-                <div className="flex-1 w-full divide-y divide-slate-200 dark:divide-slate-800 text-sm">
-                  <div className="py-2 flex justify-between">
-                    <span className="text-slate-600 dark:text-slate-400">Favored Runway End</span>
-                    <span className="font-mono-tabular font-semibold text-slate-900 dark:text-white">
-                      {bundle.runwayWind.bestRunwayEnd}
+            <div className="space-y-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
+              {[
+                { label: 'Surface Wind & Gusts', value: bundle.risk.windFactor },
+                { label: 'Runway Crosswind', value: bundle.risk.crosswindFactor },
+                { label: 'Precipitation Rate', value: bundle.risk.precipitationFactor },
+                { label: 'Marine Swell & Seas', value: bundle.risk.marineFactor },
+              ].map((factor) => (
+                <div key={factor.label} className="space-y-1">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-600 dark:text-slate-400">{factor.label}</span>
+                    <span className="font-mono-tabular text-slate-900 dark:text-slate-100">
+                      {factor.value}%
                     </span>
                   </div>
-                  <div className="py-2 flex justify-between">
-                    <span className="text-slate-600 dark:text-slate-400">Headwind Component</span>
-                    <span className="font-mono-tabular font-medium text-slate-900 dark:text-white">
-                      {fmtWind(bundle.runwayWind.headwindKt, null, windUnit)}
-                    </span>
-                  </div>
-                  <div className="py-2 flex justify-between">
-                    <span className="text-slate-600 dark:text-slate-400">Sustained Crosswind</span>
-                    <span className="font-mono-tabular font-semibold text-slate-900 dark:text-white">
-                      {fmtWind(bundle.runwayWind.crosswindKt, null, windUnit)} (
-                      {bundle.runwayWind.crosswindSide})
-                    </span>
-                  </div>
-                  <div className="py-2 flex justify-between">
-                    <span className="text-slate-600 dark:text-slate-400">Peak Gust Crosswind</span>
-                    <span className="font-mono-tabular font-medium text-slate-900 dark:text-white">
-                      {fmtWind(bundle.runwayWind.crosswindGustKt, null, windUnit)}
-                    </span>
+                  <div className="h-1.5 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-[#006E70] dark:bg-[#70E9CE] transition-all duration-300"
+                      style={{ width: `${Math.max(3, factor.value)}%` }}
+                    />
                   </div>
                 </div>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-4 py-4 text-sm">
-                <div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Sustained Wind</div>
-                  <div className="text-xl font-bold font-mono-tabular text-slate-900 dark:text-white">
-                    {fmtWind(bundle.current.windSpeedKt, bundle.current.windSpeedKmh, windUnit)} (
-                    {bundle.current.windCardinal})
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Peak Gusts</div>
-                  <div className="text-xl font-bold font-mono-tabular text-slate-900 dark:text-white">
-                    {fmtWind(bundle.current.windGustsKt, bundle.current.windGustsKmh, windUnit)}
-                  </div>
-                </div>
-                <p className="col-span-2 text-xs text-slate-500 dark:text-slate-400">
-                  Switch to Basco Airport (RPUO) or Itbayat Airport (RPUY) to inspect runway-aligned
-                  headwind and crosswind decomposition.
-                </p>
-              </div>
-            )}
+              ))}
+            </div>
 
-            <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800 text-xs">
-              <span className="text-slate-500 dark:text-slate-400">
-                Elevation {bundle.station.elevationM} m AMSL
-              </span>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('map')}
-                className="font-medium text-[#0F4C81] dark:text-sky-400 hover:underline cursor-pointer"
-              >
-                Inspect on Interactive Radar &amp; Satellite Map →
-              </button>
+            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
+              <div>
+                <span className="font-semibold text-[#08243B] dark:text-slate-200">
+                  Observation vs Model Distinction:
+                </span>{' '}
+                {bundle.dataDistinctionNote}
+              </div>
+              <div className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
+                Feed age: {bundle.providerFreshness.openMeteoAgeSeconds}s · Marine:{' '}
+                {bundle.providerFreshness.marineStatus} · METAR:{' '}
+                {bundle.providerFreshness.metarStatus}
+              </div>
+              <p className="leading-relaxed pt-1">{bundle.risk.aviationComplianceNotice}</p>
             </div>
           </div>
 
-          {/* Maritime Crossing Advisory & Batanes Coastal Visual */}
-          <div className="lg:col-span-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden grid grid-cols-1 sm:grid-cols-12">
-            <div className="sm:col-span-5 relative min-h-[180px] bg-slate-900">
-              {!secondaryImgError ? (
-                <img
-                  src={LIGHTHOUSE_IMAGE}
-                  alt="Basco Lighthouse overlooking Bashi Channel in Batanes"
-                  referrerPolicy="no-referrer"
-                  onError={() => setSecondaryImgError(true)}
-                  className="absolute inset-0 w-full h-full object-cover"
-                />
-              ) : (
-                <div className="absolute inset-0 flex items-center justify-center bg-slate-800">
-                  <Waves className="w-8 h-8 text-slate-400" />
+          {/* Runway Wind Analysis & Coastal Marine Preview */}
+          <div className="lg:col-span-7 flex flex-col gap-6">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col justify-between gap-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-semibold text-[#08243B] dark:text-white">
+                    {bundle.runwayWind
+                      ? `Runway ${bundle.runwayWind.runwayLabel} Wind Component Analysis`
+                      : 'Coastal Surface Wind Vector'}
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Trigonometric wind decomposition referenced to station orientation
+                  </p>
                 </div>
-              )}
-            </div>
-            <div className="sm:col-span-7 p-6 flex flex-col justify-between gap-4">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-                  <span>Batan–Sabtang–Itbayat Sea Channel</span>
-                  <AdvisoryLabel band={bundle.maritime.crossingAdvisory} />
-                </div>
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                  Maritime Crossing Conditions
-                </h2>
-                <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                  {bundle.maritime.crossingSummary}
-                </p>
+                <Wind className="w-4 h-4 text-[#006E70] dark:text-[#70E9CE] shrink-0" />
               </div>
 
-              <div className="grid grid-cols-2 gap-3 text-xs pt-2 border-t border-slate-200 dark:border-slate-800">
-                <div>
-                  <div className="text-slate-500 dark:text-slate-400">Significant Wave</div>
-                  <div className="font-mono-tabular font-semibold text-slate-900 dark:text-white mt-0.5">
-                    {fmtNum(bundle.maritime.waveHeightM, 2, ' m')}
+              {bundle.runwayWind &&
+              bundle.current.windDirectionDeg !== null &&
+              bundle.current.windSpeedKt !== null ? (
+                <div className="flex flex-col sm:flex-row items-center gap-6">
+                  <RunwayCompassSvg
+                    runway={bundle.runwayWind}
+                    windDirDeg={bundle.current.windDirectionDeg}
+                    windKt={bundle.current.windSpeedKt}
+                  />
+                  <div className="flex-1 w-full divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+                    <div className="py-2 flex justify-between">
+                      <span className="text-slate-600 dark:text-slate-400">Favored Runway End</span>
+                      <span className="font-mono-tabular font-semibold text-[#08243B] dark:text-white">
+                        {bundle.runwayWind.bestRunwayEnd}
+                      </span>
+                    </div>
+                    <div className="py-2 flex justify-between">
+                      <span className="text-slate-600 dark:text-slate-400">Headwind Component</span>
+                      <span className="font-mono-tabular font-medium text-[#08243B] dark:text-white">
+                        {fmtWind(bundle.runwayWind.headwindKt, null, windUnit)}
+                      </span>
+                    </div>
+                    <div className="py-2 flex justify-between">
+                      <span className="text-slate-600 dark:text-slate-400">Sustained Crosswind</span>
+                      <span className="font-mono-tabular font-semibold text-[#08243B] dark:text-white">
+                        {fmtWind(bundle.runwayWind.crosswindKt, null, windUnit)} (
+                        {bundle.runwayWind.crosswindSide})
+                      </span>
+                    </div>
+                    <div className="py-2 flex justify-between">
+                      <span className="text-slate-600 dark:text-slate-400">Peak Gust Crosswind</span>
+                      <span className="font-mono-tabular font-medium text-[#08243B] dark:text-white">
+                        {fmtWind(bundle.runwayWind.crosswindGustKt, null, windUnit)}
+                      </span>
+                    </div>
                   </div>
                 </div>
-                <div>
-                  <div className="text-slate-500 dark:text-slate-400">Wave Period</div>
-                  <div className="font-mono-tabular font-semibold text-slate-900 dark:text-white mt-0.5">
-                    {fmtNum(bundle.maritime.wavePeriodS, 1, ' s')}
+              ) : (
+                <div className="grid grid-cols-2 gap-4 py-2 text-sm">
+                  <div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">Sustained Wind</div>
+                    <div className="text-xl font-bold font-mono-tabular text-[#08243B] dark:text-white">
+                      {fmtWind(bundle.current.windSpeedKt, bundle.current.windSpeedKmh, windUnit)} (
+                      {bundle.current.windCardinal})
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">Peak Gusts</div>
+                    <div className="text-xl font-bold font-mono-tabular text-[#08243B] dark:text-white">
+                      {fmtWind(bundle.current.windGustsKt, bundle.current.windGustsKmh, windUnit)}
+                    </div>
                   </div>
                 </div>
-                <div>
-                  <div className="text-slate-500 dark:text-slate-400">Swell Height</div>
-                  <div className="font-mono-tabular font-semibold text-slate-900 dark:text-white mt-0.5">
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800 text-xs">
+                <span className="text-slate-500 dark:text-slate-400">
+                  Elevation {bundle.station.elevationM} m AMSL
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('flights')}
+                  className="font-semibold text-[#0F4C81] dark:text-[#70E9CE] hover:underline cursor-pointer"
+                >
+                  Compare Manila / Clark vs Basco Flight Weather →
+                </button>
+              </div>
+            </div>
+
+            {/* Maritime Crossing Preview Card */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden grid grid-cols-1 sm:grid-cols-12">
+              <div className="sm:col-span-5 relative min-h-[160px] bg-[#08243B]">
+                {!secondaryImgError ? (
+                  <img
+                    src={LIGHTHOUSE_IMAGE}
+                    alt="Basco Lighthouse overlooking Bashi Channel in Batanes"
+                    referrerPolicy="no-referrer"
+                    onError={() => setSecondaryImgError(true)}
+                    className="absolute inset-0 w-full h-full object-cover"
+                  />
+                ) : (
+                  <div className="absolute inset-0 flex items-center justify-center bg-[#08243B]">
+                    <Waves className="w-8 h-8 text-[#70E9CE]" />
+                  </div>
+                )}
+              </div>
+              <div className="sm:col-span-7 p-5 flex flex-col justify-between gap-3">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <span>Batan–Sabtang–Itbayat Sea Channel</span>
+                    <AdvisoryLabel band={bundle.maritime.crossingAdvisory} />
+                  </div>
+                  <h2 className="text-base font-semibold text-[#08243B] dark:text-white">
+                    Marine &amp; Inter-Island Sea State
+                  </h2>
+                  <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                    {bundle.maritime.crossingSummary}
+                  </p>
+                </div>
+                <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800 text-xs">
+                  <span className="font-mono-tabular text-slate-700 dark:text-slate-300">
+                    Wave {fmtNum(bundle.maritime.waveHeightM, 2, ' m')} · Swell{' '}
                     {fmtNum(bundle.maritime.swellHeightM, 2, ' m')}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-slate-500 dark:text-slate-400">Beaufort Force</div>
-                  <div className="font-mono-tabular font-semibold text-slate-900 dark:text-white mt-0.5">
-                    {bundle.maritime.beaufortForce !== null
-                      ? `F${bundle.maritime.beaufortForce} · ${bundle.maritime.beaufortLabel}`
-                      : 'Unavailable'}
-                  </div>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('marine')}
+                    className="font-semibold text-[#006E70] dark:text-[#70E9CE] hover:underline cursor-pointer"
+                  >
+                    Full Marine Weather →
+                  </button>
                 </div>
               </div>
             </div>
@@ -641,30 +654,30 @@ export function OverviewView({
         </section>
       )}
 
-      {/* Province-Wide Station Matrix (All 6 Batanes Municipalities) */}
+      {/* Province-Wide 6-Station Live Matrix */}
       <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-              Batanes Province Live Station Network
+            <h2 className="text-base font-semibold text-[#08243B] dark:text-white">
+              Batanes Province Live Station Network (6 Municipalities)
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Select any station row to focus detailed forecasts, runway calculations, and AI analysis
+              Select any station to update telemetry, runway calculations, forecasts, and AI briefings
             </p>
           </div>
           <button
             type="button"
             onClick={() => onNavigateTab('forecasts')}
-            className="text-xs font-medium text-[#0F4C81] dark:text-sky-400 hover:underline whitespace-nowrap cursor-pointer"
+            className="text-xs font-semibold text-[#0F4C81] dark:text-[#70E9CE] hover:underline whitespace-nowrap cursor-pointer"
           >
-            Open Hourly, 3-Day &amp; 7-Day Forecasts →
+            Open Today, 3-Day &amp; 7-Day Forecasts →
           </button>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950/60">
+              <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 bg-[#F0F5F6] dark:bg-slate-950/60">
                 <th className="py-3 px-6 font-medium">Station</th>
                 <th className="py-3 px-4 font-medium">Condition</th>
                 <th className="py-3 px-4 font-medium text-right">Temp</th>
@@ -675,14 +688,14 @@ export function OverviewView({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-              {summaries.length === 0 ? (
+              {safeSummaries.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-xs text-slate-500">
                     Loading live telemetry across all 6 Batanes stations...
                   </td>
                 </tr>
               ) : (
-                summaries.map((row) => {
+                safeSummaries.map((row) => {
                   const isSelected = row.station.id === selectedStation;
                   return (
                     <tr
@@ -690,12 +703,12 @@ export function OverviewView({
                       onClick={() => onSelectStation(row.station.id)}
                       className={`cursor-pointer transition-colors ${
                         isSelected
-                          ? 'bg-slate-100/80 dark:bg-slate-800/70'
+                          ? 'bg-[#0F4C81]/8 dark:bg-slate-800/80'
                           : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
                       }`}
                     >
                       <td className="py-3 px-6">
-                        <div className="font-medium text-slate-900 dark:text-white">
+                        <div className="font-medium text-[#08243B] dark:text-white">
                           {row.station.name}
                         </div>
                         <div className="text-xs text-slate-500 dark:text-slate-400">
@@ -705,10 +718,10 @@ export function OverviewView({
                       <td className="py-3 px-4 text-slate-700 dark:text-slate-300">
                         {row.conditionLabel}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono-tabular text-slate-900 dark:text-white">
+                      <td className="py-3 px-4 text-right font-mono-tabular text-[#08243B] dark:text-white">
                         {fmtNum(row.temperatureC, 1, '°C')}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono-tabular text-slate-900 dark:text-white">
+                      <td className="py-3 px-4 text-right font-mono-tabular text-[#08243B] dark:text-white">
                         {fmtWind(row.windSpeedKt, null, windUnit)} /{' '}
                         {fmtWind(row.windGustsKt, null, windUnit)}{' '}
                         <span className="text-xs text-slate-500">{row.windCardinal}</span>

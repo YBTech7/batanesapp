@@ -1,9 +1,13 @@
 import type {
   BatanesStation,
   DailyForecastPoint,
+  FlightAirportCode,
   HourlyForecastPoint,
   MapLayerCatalogResponse,
+  MarineHourlyPoint,
   MetarObservation,
+  PublicMarineStationReport,
+  PublicMarineWeatherResponse,
   RadarFrame,
   StationId,
   StationSummarySnapshot,
@@ -24,6 +28,7 @@ import {
   formatManilaDate,
   formatManilaDateTime,
   formatManilaTime,
+  getFlightAirportByCode,
   getManilaDateKey,
   getManilaHour,
   getStationById,
@@ -780,3 +785,201 @@ export async function getMapLayerCatalog(forceRefresh = false): Promise<MapLayer
   };
   return catalog;
 }
+
+const airportCache = new Map<FlightAirportCode, CacheEntry<StationWeatherBundle>>();
+let publicMarineCache: CacheEntry<PublicMarineWeatherResponse> | null = null;
+
+/**
+ * Fetches actual airport-specific weather and METAR telemetry for MNL, CRK, BSO, or RPUY.
+ * Never substitutes Basco weather for Manila or Clark.
+ */
+export async function getAirportWeatherBundle(
+  code: FlightAirportCode,
+  forceRefresh = false
+): Promise<StationWeatherBundle> {
+  const spec = getFlightAirportByCode(code);
+  if (spec.stationId) {
+    return getStationWeather(spec.stationId, forceRefresh);
+  }
+
+  const cached = airportCache.get(code);
+  if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
+    const ageSec = Math.round((Date.now() - cached.fetchedAtMs) / 1000);
+    return {
+      ...cached.value,
+      providerFreshness: {
+        ...cached.value.providerFreshness,
+        openMeteoStatus: 'cached',
+        openMeteoAgeSeconds: ageSec,
+      },
+    };
+  }
+
+  const airportStation: BatanesStation = {
+    id: 'basco_airport',
+    name: spec.name,
+    municipality: spec.city,
+    code: spec.code,
+    icao: spec.icao,
+    kind: 'airport',
+    lat: spec.lat,
+    lon: spec.lon,
+    elevationM: spec.elevationM,
+    runwayHeadingDeg: spec.runwayHeadingDeg,
+    runwayLabel: spec.runwayLabel,
+    description: `${spec.name} (${spec.icao}) — dedicated airport-specific weather telemetry.`,
+  };
+
+  const bundle = await fetchWeatherForCoordinates(airportStation, false);
+  airportCache.set(code, {
+    value: bundle,
+    fetchedAtMs: Date.now(),
+    expiresAt: Date.now() + WEATHER_TTL_MS,
+  });
+  return bundle;
+}
+
+interface ExtendedOpenMeteoMarinePayload {
+  current?: {
+    time?: string;
+    wave_height?: number | null;
+    wave_direction?: number | null;
+    wave_period?: number | null;
+    swell_wave_height?: number | null;
+    swell_wave_direction?: number | null;
+    sea_surface_temperature?: number | null;
+  };
+  hourly?: {
+    time: string[];
+    wave_height?: (number | null)[];
+    wave_direction?: (number | null)[];
+    wave_period?: (number | null)[];
+    swell_wave_height?: (number | null)[];
+    swell_wave_direction?: (number | null)[];
+    sea_surface_temperature?: (number | null)[];
+  };
+}
+
+/**
+ * Fetches rich marine weather telemetry (wave height/direction/period, swell height/direction,
+ * sea surface temperature, surface winds, and 48-hour marine timeline) for all 6 Batanes stations.
+ */
+export async function getPublicMarineWeather(
+  forceRefresh = false
+): Promise<PublicMarineWeatherResponse> {
+  if (!forceRefresh && publicMarineCache && publicMarineCache.expiresAt > Date.now()) {
+    return publicMarineCache.value;
+  }
+
+  const reports: PublicMarineStationReport[] = await Promise.all(
+    BATANES_STATIONS.map(async (station) => {
+      const marineParams = new URLSearchParams({
+        latitude: station.lat.toFixed(4),
+        longitude: station.lon.toFixed(4),
+        timezone: 'Asia/Manila',
+        forecast_days: '3',
+        current:
+          'wave_height,wave_direction,wave_period,swell_wave_height,swell_wave_direction,sea_surface_temperature',
+        hourly:
+          'wave_height,wave_direction,wave_period,swell_wave_height,swell_wave_direction,sea_surface_temperature',
+      });
+      const marineUrl = `https://marine-api.open-meteo.com/v1/marine?${marineParams.toString()}`;
+
+      const [stationBundle, marinePayload] = await Promise.all([
+        getStationWeather(station.id, forceRefresh),
+        fetchJsonWithTimeout<ExtendedOpenMeteoMarinePayload>(marineUrl, 10000).catch(() => null),
+      ]);
+
+      const currentWave = finiteOrNull(marinePayload?.current?.wave_height, 2);
+      const currentPeriod = finiteOrNull(marinePayload?.current?.wave_period, 1);
+      const currentDir = finiteOrNull(marinePayload?.current?.wave_direction, 0);
+      const currentSwell = finiteOrNull(marinePayload?.current?.swell_wave_height, 2);
+      const currentSwellDir = finiteOrNull(marinePayload?.current?.swell_wave_direction, 0);
+      const currentSst = finiteOrNull(marinePayload?.current?.sea_surface_temperature, 1);
+
+      const maritime = computeMaritimeCondition(
+        currentWave ?? stationBundle.maritime.waveHeightM,
+        currentPeriod ?? stationBundle.maritime.wavePeriodS,
+        currentDir ?? stationBundle.maritime.waveDirectionDeg,
+        currentSwell ?? stationBundle.maritime.swellHeightM,
+        stationBundle.current.windSpeedKt,
+        stationBundle.current.windGustsKt
+      );
+
+      const hourlyWindMap = new Map<string, { windKt: number | null; gustKt: number | null }>();
+      for (const h of stationBundle.hourly48h) {
+        hourlyWindMap.set(h.timeIso.slice(0, 13), {
+          windKt: h.windSpeedKt,
+          gustKt: h.windGustsKt,
+        });
+      }
+
+      const hourly48h: MarineHourlyPoint[] = [];
+      if (marinePayload?.hourly?.time?.length) {
+        const curPrefix = (marinePayload.current?.time ?? stationBundle.current.observedAtIso).slice(
+          0,
+          13
+        );
+        const startIdx = Math.max(
+          0,
+          marinePayload.hourly.time.findIndex((t) => t.startsWith(curPrefix))
+        );
+        const endIdx = Math.min(marinePayload.hourly.time.length, startIdx + 48);
+        for (let i = startIdx; i < endIdx; i++) {
+          const tRaw = marinePayload.hourly.time[i];
+          const parsedIso = parseManilaAwareDate(tRaw).toISOString();
+          const windMatch = hourlyWindMap.get(parsedIso.slice(0, 13));
+          hourly48h.push({
+            timeIso: parsedIso,
+            manilaLabel: formatManilaTime(tRaw),
+            manilaDateKey: getManilaDateKey(tRaw),
+            waveHeightM: finiteOrNull(marinePayload.hourly.wave_height?.[i], 2),
+            waveDirectionDeg: finiteOrNull(marinePayload.hourly.wave_direction?.[i], 0),
+            wavePeriodS: finiteOrNull(marinePayload.hourly.wave_period?.[i], 1),
+            swellHeightM: finiteOrNull(marinePayload.hourly.swell_wave_height?.[i], 2),
+            swellDirectionDeg: finiteOrNull(marinePayload.hourly.swell_wave_direction?.[i], 0),
+            seaSurfaceTempC: finiteOrNull(marinePayload.hourly.sea_surface_temperature?.[i], 1),
+            windSpeedKt: windMatch?.windKt ?? null,
+            windGustsKt: windMatch?.gustKt ?? null,
+          });
+        }
+      }
+
+      const marineAvailable = marinePayload !== null && maritime.waveHeightM !== null;
+      return {
+        station,
+        observedAtManila: stationBundle.current.observedAtManila,
+        marineAvailable,
+        maritime,
+        swellDirectionDeg: currentSwellDir,
+        swellDirectionCardinal: degreesToCardinal(currentSwellDir),
+        seaSurfaceTempC: currentSst,
+        windSpeedKt: stationBundle.current.windSpeedKt,
+        windGustsKt: stationBundle.current.windGustsKt,
+        windCardinal: stationBundle.current.windCardinal,
+        hourly48h,
+        limitationsNote: marineAvailable
+          ? 'Open-Meteo Marine numerical model estimate (~5–8 km grid). Does not capture localized pier surf, narrow reef currents, or sudden squalls across Balintang Channel or Sabtang Strait.'
+          : 'Open-Meteo Marine grid data is currently unavailable for this coordinate. Do not infer calm sea conditions from missing values.',
+      };
+    })
+  );
+
+  const now = new Date();
+  const payload: PublicMarineWeatherResponse = {
+    generatedAtIso: now.toISOString(),
+    generatedAtManila: formatManilaDateTime(now),
+    provider: 'Open-Meteo Marine Wave API + Open-Meteo Surface Wind Model (Asia/Manila)',
+    maritimeComplianceNotice:
+      'Informational marine weather telemetry only. Batanes SkyGuard AI does NOT authorize, clear, or cancel falowa, motorbanca, or inter-island sea travel. Official Philippine Coast Guard (PCG) and PAGASA Gale Warnings strictly govern all maritime operations.',
+    stations: reports,
+  };
+
+  publicMarineCache = {
+    value: payload,
+    fetchedAtMs: Date.now(),
+    expiresAt: Date.now() + WEATHER_TTL_MS,
+  };
+  return payload;
+}
+

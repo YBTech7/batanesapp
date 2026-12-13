@@ -1,176 +1,173 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, History, Play } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Download,
+  Printer,
+  RotateCw,
+  Send,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import type {
   AIAnalysisRecord,
   AICapabilityId,
   AILanguage,
-  AIUsageMetrics,
-  AuthUser,
+  SessionTripInput,
   StationId,
 } from '../shared/types.ts';
 import { AI_CAPABILITIES, BATANES_STATIONS } from '../shared/weatherMath.ts';
 import { skyguardApi } from '../lib/api.ts';
+import { downloadReportPdf, printCurrentView } from '../lib/reportExport.ts';
 import { AdvisoryLabel } from './AdvisoryBadge.tsx';
+import { SESSION_TRIPS_STORAGE_KEY } from './TripsPlannerView.tsx';
 
 interface AIIntelligenceViewProps {
-  trip: import('./PublicPlanner.tsx').PublicTrip | null;
-  guestHistory: AIAnalysisRecord[];
-  onHistoryChange: (items: AIAnalysisRecord[]) => void;
   selectedStation: StationId;
   onSelectStation: (id: StationId) => void;
-  user: AuthUser | null;
-  defaultLanguage: AILanguage;
+  defaultLanguage: 'en' | 'fil';
+}
+
+function getActiveSessionTrip(): SessionTripInput | undefined {
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_TRIPS_STORAGE_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return parsed[0] as SessionTripInput;
+    }
+  } catch {
+    // ignore
+  }
+  return undefined;
 }
 
 export function AIIntelligenceView({
   selectedStation,
   onSelectStation,
-  user,
-  trip, guestHistory, onHistoryChange, defaultLanguage,
+  defaultLanguage,
 }: AIIntelligenceViewProps) {
   const [selectedCapability, setSelectedCapability] =
-    useState<AICapabilityId>(trip ? 'personalized_travel_briefing' : 'weather_interpretation');
-  const [categoryFilter, setCategoryFilter] = useState<string>('All');
+    useState<AICapabilityId>('weather_interpretation');
   const [language, setLanguage] = useState<AILanguage>(defaultLanguage);
   const [question, setQuestion] = useState('');
-  const [running, setRunning] = useState(false);
+  const [modelName, setModelName] = useState('gemini-4-hydrogen');
+  const [geminiConfigured, setGeminiConfigured] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<AIAnalysisRecord | null>(null);
-  const [savedHistory, setHistory] = useState<AIAnalysisRecord[]>([]);
-  const history = user ? savedHistory : guestHistory;
+  const [latestResult, setLatestResult] = useState<AIAnalysisRecord | null>(null);
+  const [sessionHistory, setSessionHistory] = useState<AIAnalysisRecord[]>([]);
   const [copied, setCopied] = useState(false);
-  const [aiConfigured, setAiConfigured] = useState<boolean | null>(null);
-  const [modelName, setModelName] = useState<string>('gemini-4-hydrogen');
-  const [usage, setUsage] = useState<AIUsageMetrics | null>(null);
+
+  const activeDef =
+    AI_CAPABILITIES.find((c) => c.id === selectedCapability) ?? AI_CAPABILITIES[0];
 
   useEffect(() => {
     setLanguage(defaultLanguage);
   }, [defaultLanguage]);
 
-  const loadCapabilitiesMeta = () => {
+  useEffect(() => {
     void skyguardApi
       .getAICapabilities()
       .then((res) => {
-        setAiConfigured(res.configured);
         setModelName(res.model);
-        setUsage(res.usage);
+        setGeminiConfigured(res.configured);
       })
       .catch(() => {
-        setAiConfigured(false);
+        // Ignore non-fatal metadata read error
       });
-  };
-
-  useEffect(() => {
-    loadCapabilitiesMeta();
   }, []);
 
-  useEffect(() => {
-    if (!user) {
-      setHistory([]);
+  const handleRun = async (capOverride?: AICapabilityId) => {
+    const capId = capOverride ?? selectedCapability;
+    const capDef = AI_CAPABILITIES.find((c) => c.id === capId) ?? activeDef;
+    if (capDef.requiresQuestion && question.trim().length < 3) {
+      setError('Please enter a weather question (at least 3 characters) for AI-08 Passenger Assistant.');
       return;
     }
-    void skyguardApi
-      .getAIHistory()
-      .then((res) => setHistory(res.history))
-      .catch(() => {
-        // Non-blocking history read
-      });
-  }, [user]);
-
-  const activeCap =
-    AI_CAPABILITIES.find((c) => c.id === selectedCapability) ?? AI_CAPABILITIES[0];
-
-  const categories = ['All', 'Weather', 'Forecast', 'Aviation', 'Traveler', 'Operations'];
-  const visibleCapabilities =
-    categoryFilter === 'All'
-      ? AI_CAPABILITIES
-      : AI_CAPABILITIES.filter((c) => c.category === categoryFilter);
-
-  const handleRunAnalysis = async () => {
+    setLoading(true);
     setError(null);
-    if (activeCap.requiresQuestion && question.trim().length < 3) {
-      setError(
-        'Enter a specific Batanes weather question (at least 3 characters) before running the passenger assistant.'
-      );
-      return;
-    }
-    setRunning(true);
     try {
-      const output = await skyguardApi.runAIAnalysis({
-        capabilityId: selectedCapability,
+      const tripContext =
+        capId === 'personalized_travel_briefing' ? getActiveSessionTrip() : undefined;
+      const record = await skyguardApi.runAIAnalysis({
+        capabilityId: capId,
         stationId: selectedStation,
         language,
-        question: activeCap.requiresQuestion ? question.trim() :
-          selectedCapability === 'personalized_travel_briefing' && trip ? trip.route + ' on ' + trip.date : undefined,
+        question: capDef.requiresQuestion ? question.trim() : undefined,
+        tripContext,
       });
-      setResult(output);
-      loadCapabilitiesMeta();
-      if (!user) onHistoryChange([output, ...guestHistory.filter(h => h.id !== output.id)].slice(0,8));
-      if (user) {
-        setHistory((prev) => [output, ...prev.filter((h) => h.id !== output.id)].slice(0, 30));
-      }
+      setLatestResult(record);
+      setSessionHistory((prev) => [record, ...prev.filter((r) => r.id !== record.id)].slice(0, 12));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'AI analysis failed.');
+      setError(err instanceof Error ? err.message : 'Unable to generate AI weather analysis.');
     } finally {
-      setRunning(false);
+      setLoading(false);
     }
   };
 
-  const handleCopyBriefing = async () => {
-    if (!result) return;
+  const handleCopy = async () => {
+    if (!latestResult) return;
     const text = [
-      `BATANES SKYGUARD AI 1.0 — ${result.capabilityCode} ${result.capabilityTitle}`,
-      `Station: ${result.stationName} | Generated: ${result.generatedAtManila}`,
-      `Engine: ${result.model}${result.fallbackUsed ? ' (NON-AI DETERMINISTIC FALLBACK)' : ''}`,
-      `Advisory Band: ${result.advisoryBand}`,
+      `${latestResult.capabilityCode} — ${latestResult.capabilityTitle} (${latestResult.stationName})`,
+      `Generated (Asia/Manila): ${latestResult.generatedAtManila} | Model: ${latestResult.model}`,
       '',
-      result.summary,
+      latestResult.summary,
       '',
-      ...result.sections.flatMap((s) => [s.heading, s.body, '']),
-      `Sources: ${result.sources.join(' | ')}`,
-      result.complianceDisclaimer,
+      ...latestResult.sections.map((s) => `${s.heading}\n${s.body}`),
+      '',
+      `Sources: ${latestResult.sources.join(' | ')}`,
+      latestResult.complianceDisclaimer,
     ].join('\n');
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Clipboard unavailable in sandboxed iframe
+      // Ignore clipboard permission errors
     }
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!latestResult) return;
+    const report = await skyguardApi.generatePublicReport({
+      reportType: 'ai_travel_report',
+      stationId: selectedStation,
+      aiRecord: {
+        capabilityTitle: `${latestResult.capabilityCode} — ${latestResult.capabilityTitle}`,
+        summary: latestResult.summary,
+        sections: latestResult.sections,
+        generatedAtManila: latestResult.generatedAtManila,
+        sources: latestResult.sources,
+      },
+    });
+    downloadReportPdf(report);
+  };
+
+  const handleClear = () => {
+    setLatestResult(null);
+    setError(null);
+    setQuestion('');
   };
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-            Ten AI Meteorological Intelligence Capabilities (AI-01 – AI-10)
+          <h1 className="text-2xl font-bold text-[#08243B] dark:text-white">
+            Public AI Weather &amp; Travel Assistant (AI-01 – AI-10)
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Server-side Gemini analysis grounded in live Open-Meteo, Marine &amp; METAR telemetry ·
-            Model: <span className="font-mono-tabular">{modelName}</span>
-            {aiConfigured === false &&
-              ' · GEMINI_API_KEY not configured (explicit non-AI deterministic telemetry fallback active)'}
+            All 10 Gemini AI capabilities available immediately with zero login · Grounded strictly in live Batanes telemetry ({modelName})
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Select output language"
-            value={language}
-            onChange={(e) => setLanguage(e.target.value as AILanguage)}
-            className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-          >
-            <option value="en">English</option>
-            <option value="fil">Filipino / Tagalog</option>
-            <option value="bilingual">Bilingual (EN + FIL)</option>
-          </select>
-
+        <div className="flex flex-wrap items-center gap-2.5 no-print">
           <select
             aria-label="Select station for AI analysis"
             value={selectedStation}
             onChange={(e) => onSelectStation(e.target.value as StationId)}
-            className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+            className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-[#08243B] dark:text-white"
           >
             {BATANES_STATIONS.map((st) => (
               <option key={st.id} value={st.id}>
@@ -178,241 +175,279 @@ export function AIIntelligenceView({
               </option>
             ))}
           </select>
+
+          <select
+            aria-label="Select AI response language"
+            value={language}
+            onChange={(e) => setLanguage(e.target.value as AILanguage)}
+            className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-[#08243B] dark:text-white"
+          >
+            <option value="en">English</option>
+            <option value="fil">Filipino (Tagalog)</option>
+            <option value="bilingual">Bilingual (EN + FIL)</option>
+          </select>
         </div>
       </div>
 
-      {/* Category Filter Buttons + Usage Counter */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 w-fit">
-          {categories.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setCategoryFilter(cat)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                categoryFilter === cat
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
+      {!geminiConfigured && (
+        <div className="p-3.5 rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 text-xs text-amber-900 dark:text-amber-200">
+          GEMINI_API_KEY is not configured on this server. Requests will automatically return a clearly labeled deterministic live-telemetry digest.
         </div>
-
-        {usage && (
-          <div className="text-xs font-mono-tabular text-slate-500 dark:text-slate-400">
-            Requests: {usage.totalRequests} · Gemini OK: {usage.geminiSuccessCount} · Fallback:{' '}
-            {usage.fallbackCount} · Cache Hits: {usage.deduplicatedCacheHits}
-          </div>
-        )}
-      </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: All 10 Capabilities List */}
-        <div className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-800">
-          {visibleCapabilities.map((cap) => {
-            const active = cap.id === selectedCapability;
-            return (
-              <button
-                key={cap.id}
-                type="button"
-                onClick={() => {
-                  setSelectedCapability(cap.id);
-                  setError(null);
-                }}
-                className={`w-full text-left px-5 py-4 transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-slate-100/90 dark:bg-slate-800/80'
-                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-                  <span className="font-mono-tabular font-semibold">{cap.code}</span>
-                  <span>{cap.category}</span>
-                </div>
-                <div className="text-sm font-semibold text-slate-900 dark:text-white mt-1">
-                  {cap.title}
-                </div>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
-                  {cap.description}
-                </p>
-              </button>
-            );
-          })}
-        </div>
+        {/* Left: All 10 Public AI Capabilities */}
+        <aside className="lg:col-span-4 space-y-2 no-print">
+          <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-1">
+            Select Capability (All Public)
+          </div>
+          <div className="space-y-1.5">
+            {AI_CAPABILITIES.map((cap) => {
+              const active = cap.id === selectedCapability;
+              return (
+                <button
+                  key={cap.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCapability(cap.id);
+                    setError(null);
+                  }}
+                  className={`w-full text-left p-3 rounded-xl border transition-colors cursor-pointer ${
+                    active
+                      ? 'border-[#0F4C81] bg-[#0F4C81] text-white'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-[#08243B] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono-tabular text-[11px] font-bold opacity-85">
+                      {cap.code}
+                    </span>
+                    <span
+                      className={`text-[10px] font-medium ${
+                        active ? 'text-[#70E9CE]' : 'text-[#006E70] dark:text-[#70E9CE]'
+                      }`}
+                    >
+                      Public
+                    </span>
+                  </div>
+                  <div className="text-xs font-bold mt-0.5">{cap.title}</div>
+                  <div
+                    className={`text-[11px] mt-0.5 line-clamp-2 ${
+                      active ? 'text-slate-200' : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {cap.description}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
 
-        {/* Right: Active Capability Execution & Output */}
-        <div className="lg:col-span-7 space-y-6">
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="space-y-1">
-                <div className="text-xs text-slate-500 dark:text-slate-400 font-mono-tabular">
-                  {activeCap.code} · {activeCap.category} · Language: {language.toUpperCase()}
+        {/* Right: Execution Console & Output */}
+        <section className="lg:col-span-8 space-y-5">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="text-xs font-mono-tabular font-bold text-[#006E70] dark:text-[#70E9CE]">
+                  {activeDef.code}
                 </div>
-                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                  {activeCap.title}
+                <h2 className="text-lg font-bold text-[#08243B] dark:text-white">
+                  {activeDef.title}
                 </h2>
-                <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xl">
-                  {activeCap.description}
-                {selectedCapability === 'personalized_travel_briefing' && trip && <strong className="block">{trip.route} · {trip.date}</strong>}
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {activeDef.description}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => void handleRunAnalysis()}
-                disabled={running}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-[#0F4C81] hover:bg-[#135d9e] text-white transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+                disabled={loading}
+                onClick={() => void handleRun()}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-lg bg-[#0F4C81] hover:bg-[#1460a3] text-white cursor-pointer disabled:opacity-50"
               >
-                <Play className="w-3.5 h-3.5" />
-                <span>{running ? 'Generating Briefing...' : `Run ${activeCap.code}`}</span>
+                {loading ? (
+                  <RotateCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5 text-[#70E9CE]" />
+                )}
+                <span>{loading ? 'Analyzing Live Telemetry...' : `Run ${activeDef.code}`}</span>
               </button>
             </div>
 
-            {activeCap.requiresQuestion && (
-              <div className="space-y-1.5 pt-2">
-                <label
-                  htmlFor="skyguard-qa-input"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
-                >
-                  Ask a Batanes Meteorological Question
+            {activeDef.requiresQuestion && (
+              <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Ask a Batanes Flight or Travel Weather Question
                 </label>
-                <textarea
-                  id="skyguard-qa-input"
-                  rows={3}
-                  maxLength={600}
-                  value={question}
-                  onChange={(e) => setQuestion(e.target.value)}
-                  placeholder="Example: What are the calmest daylight hours tomorrow for a Sabtang boat crossing and transfer to Basco Airport?"
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0F4C81]"
-                />
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={question}
+                    onChange={(e) => setQuestion(e.target.value)}
+                    placeholder="e.g., How windy is Basco runway tomorrow morning, and what should I pack for Sabtang?"
+                    className="flex-1 px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-[#08243B] dark:text-white"
+                  />
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void handleRun('passenger_assistant')}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#006E70] hover:bg-[#008688] text-white cursor-pointer disabled:opacity-50"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Ask AI</span>
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    'What is the wind and crosswind outlook at Basco today?',
+                    'Are sea conditions rough for a Sabtang crossing tomorrow?',
+                    'Ano ang lagay ng panahon sa Batanes sa susunod na 3 araw?',
+                  ].map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      onClick={() => setQuestion(prompt)}
+                      className="px-2.5 py-1 text-[11px] rounded-md bg-[#F0F5F6] dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
             {error && (
               <div
                 role="alert"
-                className="p-3.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 text-xs text-red-800 dark:text-red-200"
+                className="p-3.5 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 flex flex-wrap items-center justify-between gap-2 text-xs text-red-800 dark:text-red-200"
               >
-                {error}
+                <span>{error}</span>
+                <button
+                  type="button"
+                  onClick={() => void handleRun()}
+                  className="px-3 py-1 rounded-md bg-red-700 text-white font-semibold cursor-pointer"
+                >
+                  Retry
+                </button>
               </div>
             )}
+          </div>
 
-            {result ? (
-              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-5">
-                {result.fallbackUsed && (
-                  <div className="p-3.5 rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 text-xs text-amber-900 dark:text-amber-200 space-y-0.5">
-                    <div className="font-semibold">
-                      Non-AI Deterministic Telemetry Summary (Gemini Unavailable)
-                    </div>
-                    <div>
-                      {result.fallbackReason ??
-                        'Generated directly from verified server weather data without LLM inference.'}
-                    </div>
+          {/* Latest AI Result */}
+          {latestResult && (
+            <article className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+                <div>
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="font-mono-tabular font-bold text-[#006E70] dark:text-[#70E9CE]">
+                      {latestResult.capabilityCode}
+                    </span>
+                    <AdvisoryLabel band={latestResult.advisoryBand} />
+                    {latestResult.fallbackUsed && (
+                      <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                        Deterministic Fallback
+                      </span>
+                    )}
                   </div>
-                )}
+                  <h3 className="text-lg font-bold text-[#08243B] dark:text-white mt-1">
+                    {latestResult.capabilityTitle} — {latestResult.stationName}
+                  </h3>
+                  <div className="text-[11px] font-mono-tabular text-slate-500 mt-0.5">
+                    Generated {latestResult.generatedAtManila} · Model: {latestResult.model}
+                  </div>
+                </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                    <span className="font-mono-tabular font-semibold text-slate-900 dark:text-white">
-                      {result.capabilityCode}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-semibold text-slate-900 dark:text-white">
-                      {result.stationName}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-mono-tabular">{result.generatedAtManila}</span>
-                    <span aria-hidden="true">·</span>
-                    <AdvisoryLabel band={result.advisoryBand} />
-                  </div>
+                <div className="flex flex-wrap items-center gap-1.5 no-print">
                   <button
                     type="button"
-                    onClick={() => void handleCopyBriefing()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                    onClick={() => void handleCopy()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer"
                   >
-                    {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copied ? 'Copied' : 'Copy Briefing'}</span>
+                    {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copied ? 'Copied' : 'Copy'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadPdf()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-[#0F4C81] dark:text-[#70E9CE] cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={printCurrentView}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Print</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClear}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Clear</span>
                   </button>
                 </div>
+              </div>
 
-                <p className="text-sm font-medium leading-relaxed text-slate-900 dark:text-slate-100">
-                  {result.summary}
-                </p>
+              <div className="p-4 rounded-lg bg-[#F0F5F6] dark:bg-slate-950/70 text-sm text-[#08243B] dark:text-slate-100 leading-relaxed whitespace-pre-line">
+                {latestResult.summary}
+              </div>
 
-                <div className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {result.sections.map((sec) => (
-                    <div key={sec.heading} className="py-3.5 space-y-1">
-                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                        {sec.heading}
-                      </h3>
-                      <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-line">
-                        {sec.body}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5 text-xs text-slate-500 dark:text-slate-400">
-                  <div className="font-mono-tabular">
-                    Engine: {result.model} · Timestamp validated:{' '}
-                    {result.timestampValidated ? 'Yes' : 'No'} · Sources:{' '}
-                    {result.sources.join(' · ')}
+              <div className="space-y-3">
+                {latestResult.sections.map((sec) => (
+                  <div
+                    key={sec.heading}
+                    className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 space-y-1"
+                  >
+                    <h4 className="text-xs font-bold text-[#0F4C81] dark:text-[#70E9CE]">
+                      {sec.heading}
+                    </h4>
+                    <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line">
+                      {sec.body}
+                    </p>
                   </div>
-                  <p className="leading-relaxed">{result.complianceDisclaimer}</p>
+                ))}
+              </div>
+
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                <div>
+                  <strong>Telemetry Sources:</strong> {latestResult.sources.join(' · ')}
                 </div>
+                <p>{latestResult.complianceDisclaimer}</p>
               </div>
-            ) : (
-              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
-                Select any capability from <strong>AI-01 through AI-10</strong>, choose English,
-                Filipino, or Bilingual output, and click <strong>Run</strong> to generate a
-                telemetry-grounded briefing.
-              </div>
-            )}
-          </section>
+            </article>
+          )}
 
-          {/* Persisted User AI Briefing History */}
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
-                <History className="w-4 h-4 text-slate-500" />
-                <span>{user ? 'Saved Analysis History' : 'Briefings in this tab'}</span>
+          {/* Session-Local History (never shared across visitors) */}
+          {sessionHistory.length > 1 && (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2 no-print">
+              <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Recent Briefings in This Browser Session ({sessionHistory.length})
               </div>
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                {user ? `${history.length} saved` : <button className="underline" onClick={() => {onHistoryChange([]);setResult(null);setQuestion('')}}>Clear history</button>}
-              </span>
-            </div>
-
-            {history.length === 0 ? (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Run a briefing to see it here. Visitor history clears on reload.
-              </p>
-            ) : (
               <div className="divide-y divide-slate-200 dark:divide-slate-800">
-                {history.slice(0, 8).map((item) => (
+                {sessionHistory.map((item) => (
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setResult(item)}
-                    className="w-full text-left py-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
+                    onClick={() => setLatestResult(item)}
+                    className="w-full py-2 flex items-center justify-between gap-2 text-left text-xs hover:text-[#0F4C81] dark:hover:text-[#70E9CE] cursor-pointer"
                   >
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-slate-900 dark:text-white">
-                        {item.capabilityCode} · {item.capabilityTitle}
-                      </span>
-                      <span className="font-mono-tabular text-slate-500 dark:text-slate-400">
-                        {item.generatedAtManila}
-                      </span>
-                    </div>
-                    <div className="text-xs text-slate-600 dark:text-slate-400 mt-1 line-clamp-1">
-                      {item.stationName} ({item.language.toUpperCase()}) — {item.summary}
-                    </div>
+                    <span className="font-medium">
+                      {item.capabilityCode} · {item.capabilityTitle} ({item.stationName})
+                    </span>
+                    <span className="font-mono-tabular text-[11px] text-slate-500">
+                      {item.generatedAtManila}
+                    </span>
                   </button>
                 ))}
               </div>
-            )}
-          </section>
-        </div>
+            </div>
+          )}
+        </section>
       </div>
     </div>
   );

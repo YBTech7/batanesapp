@@ -34,10 +34,19 @@ import {
   stopAutomatedMonitoringScheduler,
 } from './services/monitoringService.ts';
 import {
+  buildAirportComparison,
+  buildPublicTravelBriefing,
+  compareTravelDates,
+  generatePublicReport,
+  getPublicRuntimeConfig,
+  getPublicWeatherAlerts,
+} from './services/publicService.ts';
+import {
   getAllStationSummaries,
   getMapLayerCatalog,
   getOfficialAviationMetars,
   getPointWeatherProbe,
+  getPublicMarineWeather,
   getStationWeather,
 } from './services/weatherService.ts';
 
@@ -132,11 +141,90 @@ const tripCreateSchema = z.object({
   notes: z.string().trim().max(400).default(''),
 });
 
+const AIRPORT_CODES = ['MNL', 'CRK', 'BSO', 'RPUY'] as const;
+const REPORT_TYPES = [
+  'current_weather',
+  'hourly_weather',
+  'three_day_forecast',
+  'seven_day_forecast',
+  'airport_comparison',
+  'travel_briefing',
+  'marine_weather',
+  'public_advisories',
+  'ai_travel_report',
+] as const;
+
+const sessionTripSchema = z.object({
+  id: z.string().trim().min(1).max(80),
+  title: z.string().trim().min(1).max(100),
+  departureCode: z.enum(AIRPORT_CODES),
+  destinationCode: z.enum(AIRPORT_CODES),
+  departureDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  returnDate: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/).default(''),
+  departureTime: z.string().max(10).default(''),
+  arrivalTime: z.string().max(10).default(''),
+  flightNumberOptional: z.string().trim().max(24).default(''),
+  preferences: z
+    .object({
+      includeMarine: z.boolean().default(true),
+      lightPacking: z.boolean().default(false),
+      outdoorPhotography: z.boolean().default(false),
+      familyTravel: z.boolean().default(false),
+    })
+    .default({
+      includeMarine: true,
+      lightPacking: false,
+      outdoorPhotography: false,
+      familyTravel: false,
+    }),
+});
+
+const publicAirportComparisonSchema = z.object({
+  departureCode: z.enum(AIRPORT_CODES),
+  arrivalCode: z.enum(AIRPORT_CODES),
+  travelDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  departureTime: z.string().max(10).optional().nullable(),
+  arrivalTime: z.string().max(10).optional().nullable(),
+  flightNumberOptional: z.string().trim().max(24).optional(),
+  includeAi: z.boolean().default(false),
+  language: z.enum(['en', 'fil', 'bilingual']).default('en'),
+});
+
+const publicTravelBriefingSchema = z.object({
+  trip: sessionTripSchema,
+  includeAi: z.boolean().default(false),
+  language: z.enum(['en', 'fil', 'bilingual']).default('en'),
+});
+
+const publicCompareDatesSchema = z.object({
+  departureCode: z.enum(AIRPORT_CODES),
+  destinationCode: z.enum(AIRPORT_CODES),
+});
+
+const publicReportSchema = z.object({
+  reportType: z.enum(REPORT_TYPES),
+  stationId: z.enum(STATION_IDS).optional(),
+  departureCode: z.enum(AIRPORT_CODES).optional(),
+  arrivalCode: z.enum(AIRPORT_CODES).optional(),
+  travelDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  trip: sessionTripSchema.optional(),
+  aiRecord: z
+    .object({
+      capabilityTitle: z.string().max(200),
+      summary: z.string().max(3000),
+      sections: z.array(z.object({ heading: z.string().max(200), body: z.string().max(4000) })).max(8),
+      generatedAtManila: z.string().max(120),
+      sources: z.array(z.string().max(200)).max(10),
+    })
+    .optional(),
+});
+
 const aiAnalyzeSchema = z.object({
   capabilityId: z.enum(CAPABILITY_IDS),
   stationId: z.enum(STATION_IDS).default('basco_airport'),
   language: z.enum(['en', 'fil', 'bilingual']).default('en'),
   question: z.string().trim().max(600).optional(),
+  tripContext: sessionTripSchema.optional(),
 });
 
 const subscriptionCreateSchema = z.object({
@@ -192,7 +280,34 @@ async function optionalAuth(req: Request, _res: Response, next: NextFunction): P
   next();
 }
 
+function requirePrivatePortalEnabled(_req: Request, res: Response, next: NextFunction): void {
+  const cfg = getPublicRuntimeConfig();
+  if (!cfg.privateAccountPortalEnabled) {
+    res.status(404).json({
+      error: 'Private account portal is disabled in Public-Only Deployment Mode.',
+    });
+    return;
+  }
+  next();
+}
+
+function requireAdminPortalEnabled(_req: Request, res: Response, next: NextFunction): void {
+  const cfg = getPublicRuntimeConfig();
+  if (!cfg.adminEnabled) {
+    res.status(404).json({
+      error: 'Administrative portal is disabled in Public-Only Deployment Mode.',
+    });
+    return;
+  }
+  next();
+}
+
 async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const cfg = getPublicRuntimeConfig();
+  if (!cfg.privateAccountPortalEnabled && !cfg.adminEnabled) {
+    res.status(404).json({ error: 'Private account endpoints are disabled in public-only mode.' });
+    return;
+  }
   const resolved = await resolveBearerUser(req);
   if (!resolved) {
     res.status(401).json({ error: 'Authentication required. Please sign in.' });
@@ -204,6 +319,11 @@ async function requireAuth(req: Request, res: Response, next: NextFunction): Pro
 }
 
 async function requireAdmin(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const cfg = getPublicRuntimeConfig();
+  if (!cfg.adminEnabled) {
+    res.status(404).json({ error: 'Administrative endpoints are disabled in public-only mode.' });
+    return;
+  }
   const resolved = await resolveBearerUser(req);
   if (!resolved) {
     res.status(401).json({ error: 'Authentication required.' });
@@ -234,6 +354,7 @@ export function createApiApp(): express.Express {
 
   app.get('/api/health', (_req, res) => {
     const supa = getSupabaseConfigStatus();
+    const publicCfg = getPublicRuntimeConfig();
     res.json({
       status: 'ok',
       service: 'Batanes SkyGuard AI 1.0',
@@ -241,12 +362,135 @@ export function createApiApp(): express.Express {
       nodeEnv: process.env.NODE_ENV ?? 'development',
       timezone: 'Asia/Manila',
       checkedAtManila: formatManilaDateTime(new Date()),
+      publicMode: publicCfg.publicMode,
+      publicLoginRequired: publicCfg.publicLoginRequired,
+      privateAccountPortalEnabled: publicCfg.privateAccountPortalEnabled,
+      adminEnabled: publicCfg.adminEnabled,
       databaseMode: supa.configured ? 'supabase' : 'local_fallback',
       localFallbackAllowed: supa.localFallbackAllowed,
       geminiConfigured: isGeminiConfigured(),
       geminiModel: getConfiguredGeminiModel(),
       monitoringSchedulerActive: isMonitoringSchedulerActive(),
     });
+  });
+
+  // -------------------- PUBLIC ACCESS CONVERSION 5.0 ENDPOINTS (NO AUTH REQUIRED) --------------------
+
+  const publicFeatureRateLimit = createRateLimiter(60, 10 * 60 * 1000);
+
+  app.get('/api/public/config', (_req, res) => {
+    res.json(getPublicRuntimeConfig());
+  });
+
+  app.post('/api/public/airport-comparison', publicFeatureRateLimit, async (req, res) => {
+    const parsed = publicAirportComparisonSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Provide valid departure/arrival airport codes (MNL, CRK, BSO, RPUY) and travel date (YYYY-MM-DD).',
+        details: parsed.error.flatten(),
+      });
+      return;
+    }
+    if (parsed.data.departureCode === parsed.data.arrivalCode) {
+      res.status(400).json({ error: 'Departure and arrival airports must be different.' });
+      return;
+    }
+    try {
+      const result = await buildAirportComparison(parsed.data);
+      res.json(result);
+    } catch (err) {
+      res.status(502).json({
+        error: `Airport weather comparison unavailable: ${err instanceof Error ? err.message : 'Upstream error'}`,
+      });
+    }
+  });
+
+  app.post('/api/public/travel-briefing', publicFeatureRateLimit, async (req, res) => {
+    const parsed = publicTravelBriefingSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Provide valid trip parameters (route, departure date, and preferences).',
+        details: parsed.error.flatten(),
+      });
+      return;
+    }
+    try {
+      const result = await buildPublicTravelBriefing(parsed.data);
+      res.json(result);
+    } catch (err) {
+      res.status(502).json({
+        error: `Travel briefing unavailable: ${err instanceof Error ? err.message : 'Upstream error'}`,
+      });
+    }
+  });
+
+  app.post('/api/public/compare-dates', publicFeatureRateLimit, async (req, res) => {
+    const parsed = publicCompareDatesSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Provide valid departureCode and destinationCode.' });
+      return;
+    }
+    try {
+      const dates = await compareTravelDates(parsed.data.departureCode, parsed.data.destinationCode);
+      res.json({
+        generatedAtManila: formatManilaDateTime(new Date()),
+        departureCode: parsed.data.departureCode,
+        destinationCode: parsed.data.destinationCode,
+        dates,
+      });
+    } catch (err) {
+      res.status(502).json({
+        error: `Date comparison unavailable: ${err instanceof Error ? err.message : 'Upstream error'}`,
+      });
+    }
+  });
+
+  app.get('/api/public/weather-alerts', async (req, res) => {
+    try {
+      const forceRefresh = req.query.refresh === 'true';
+      const result = await getPublicWeatherAlerts(forceRefresh);
+      res.json(result);
+    } catch (err) {
+      res.status(502).json({
+        error: `Public weather alerts unavailable: ${err instanceof Error ? err.message : 'Upstream error'}`,
+      });
+    }
+  });
+
+  app.get('/api/public/marine-weather', async (req, res) => {
+    try {
+      const forceRefresh = req.query.refresh === 'true';
+      const result = await getPublicMarineWeather(forceRefresh);
+      res.json(result);
+    } catch (err) {
+      res.status(502).json({
+        error: `Marine weather feed unavailable: ${err instanceof Error ? err.message : 'Upstream error'}`,
+      });
+    }
+  });
+
+  app.post('/api/public/reports', publicFeatureRateLimit, async (req, res) => {
+    const cfg = getPublicRuntimeConfig();
+    if (!cfg.publicReportsEnabled) {
+      res.status(503).json({ error: 'Public report downloads are currently disabled.' });
+      return;
+    }
+    const parsed = publicReportSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Invalid public report request.',
+        details: parsed.error.flatten(),
+      });
+      return;
+    }
+    try {
+      const report = await generatePublicReport(parsed.data);
+      res.json(report);
+    } catch (err) {
+      res.status(502).json({
+        error: `Unable to build report: ${err instanceof Error ? err.message : 'Upstream error'}`,
+      });
+    }
   });
 
   app.get('/api/integrations/status', async (_req, res) => {
@@ -407,6 +651,11 @@ export function createApiApp(): express.Express {
   });
 
   app.post('/api/ai/analyze', aiRateLimit, optionalAuth, async (req, res) => {
+    const cfg = getPublicRuntimeConfig();
+    if (!cfg.publicAiEnabled && !req.authUser) {
+      res.status(503).json({ error: 'Public AI analysis is currently disabled by server configuration.' });
+      return;
+    }
     const parsed = aiAnalyzeSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -416,7 +665,7 @@ export function createApiApp(): express.Express {
       return;
     }
     try {
-      const [bundle, summaries, revisions, metarRes] = await Promise.all([
+      const [bundle, summaries, revisions, metarRes, publicAlertsRes] = await Promise.all([
         getStationWeather(parsed.data.stationId, false),
         parsed.data.capabilityId === 'airport_comparison'
           ? getAllStationSummaries(false)
@@ -427,6 +676,9 @@ export function createApiApp(): express.Express {
         parsed.data.capabilityId === 'airport_comparison'
           ? getOfficialAviationMetars(false)
           : Promise.resolve({ observations: [] }),
+        parsed.data.capabilityId === 'notification_summarization'
+          ? getPublicWeatherAlerts(false)
+          : Promise.resolve(undefined),
       ]);
 
       const trips =
@@ -439,6 +691,14 @@ export function createApiApp(): express.Express {
           ? await dbService.listNotificationsForUser(req.authUser.id)
           : undefined;
 
+      const extraContext: Record<string, unknown> = {};
+      if (parsed.data.tripContext) {
+        extraContext.sessionTrip = parsed.data.tripContext;
+      }
+      if (publicAlertsRes) {
+        extraContext.publicWeatherAlerts = publicAlertsRes.alerts.slice(0, 10);
+      }
+
       const result = await runSkyGuardAIAnalysis({
         capabilityId: parsed.data.capabilityId,
         bundle,
@@ -450,6 +710,7 @@ export function createApiApp(): express.Express {
         metars: metarRes.observations,
         trips,
         notifications,
+        extraContext: Object.keys(extraContext).length > 0 ? extraContext : undefined,
       });
 
       if (req.authUser) {
@@ -488,9 +749,9 @@ export function createApiApp(): express.Express {
     res.json(result);
   });
 
-  // -------------------- AUTHENTICATION, RECOVERY, PROFILE & PREFERENCES --------------------
+  // -------------------- AUTHENTICATION, RECOVERY, PROFILE & PREFERENCES (PRIVATE PORTAL ONLY) --------------------
 
-  app.get('/api/auth/bootstrap-status', async (_req, res) => {
+  app.get('/api/auth/bootstrap-status', requireAdminPortalEnabled, async (_req, res) => {
     const hasAdmin = await dbService.hasAnyAdmin();
     const envPasscodeConfigured = Boolean(process.env.ADMIN_BOOTSTRAP_PASSCODE?.trim());
     const isProd = process.env.NODE_ENV === 'production';
@@ -504,7 +765,7 @@ export function createApiApp(): express.Express {
     });
   });
 
-  app.post('/api/auth/register', authRateLimit, async (req, res) => {
+  app.post('/api/auth/register', requirePrivatePortalEnabled, authRateLimit, async (req, res) => {
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Provide a valid name, email, and 8+ character password.' });
@@ -533,7 +794,7 @@ export function createApiApp(): express.Express {
     }
   });
 
-  app.post('/api/auth/admin-bootstrap', authRateLimit, async (req, res) => {
+  app.post('/api/auth/admin-bootstrap', requireAdminPortalEnabled, authRateLimit, async (req, res) => {
     const parsed = adminBootstrapSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -595,7 +856,7 @@ export function createApiApp(): express.Express {
     }
   });
 
-  app.post('/api/auth/login', authRateLimit, async (req, res) => {
+  app.post('/api/auth/login', requirePrivatePortalEnabled, authRateLimit, async (req, res) => {
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Enter a valid email and password.' });

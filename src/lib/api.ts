@@ -5,9 +5,12 @@ import type {
   AILanguage,
   AIUsageMetrics,
   AirlineAdapterStatus,
+  AirportComparisonResponse,
   AlertSubscription,
+  AlternativeDateOption,
   AuditLogRecord,
   AuthUser,
+  FlightAirportCode,
   ForecastRevisionRecord,
   IntegrationHealthSnapshot,
   MapLayerCatalogResponse,
@@ -15,7 +18,14 @@ import type {
   MonitoringRule,
   MonitoringRunRecord,
   NotificationLogRecord,
+  PublicMarineWeatherResponse,
+  PublicReportPayload,
+  PublicReportType,
+  PublicRuntimeConfig,
+  PublicTravelBriefingResponse,
+  PublicWeatherAlertsResponse,
   SavedTrip,
+  SessionTripInput,
   StationId,
   StationSummarySnapshot,
   StationWeatherBundle,
@@ -49,9 +59,11 @@ async function apiRequest<T>(url: string, options: RequestInit = {}): Promise<T>
 
   const text = await res.text();
   let data: unknown = null;
+  let parsedJson = false;
   if (text) {
     try {
       data = JSON.parse(text);
+      parsedJson = true;
     } catch {
       data = { error: text };
     }
@@ -63,6 +75,9 @@ async function apiRequest<T>(url: string, options: RequestInit = {}): Promise<T>
         ? String((data as { error: unknown }).error)
         : `Request failed with HTTP ${res.status}`;
     throw new Error(errMsg);
+  }
+  if (!parsedJson || data === null) {
+    throw new Error('API server returned an unexpected non-JSON response. Please click Refresh Live Feed.');
   }
   return data as T;
 }
@@ -102,6 +117,78 @@ export const skyguardApi = {
       `/api/weather/map-layers${refresh ? '?refresh=true' : ''}`
     ),
 
+  // Public Access Conversion 5.0 Endpoints (Zero Login Required)
+  getPublicConfig: () => apiRequest<PublicRuntimeConfig>('/api/public/config'),
+
+  getAirportComparison: (payload: {
+    departureCode: FlightAirportCode;
+    arrivalCode: FlightAirportCode;
+    travelDate: string;
+    departureTime?: string | null;
+    arrivalTime?: string | null;
+    flightNumberOptional?: string;
+    includeAi?: boolean;
+    language?: AILanguage;
+  }) =>
+    apiRequest<AirportComparisonResponse>('/api/public/airport-comparison', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getPublicTravelBriefing: (payload: {
+    trip: SessionTripInput;
+    includeAi?: boolean;
+    language?: AILanguage;
+  }) =>
+    apiRequest<PublicTravelBriefingResponse>('/api/public/travel-briefing', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  compareTravelDates: (payload: {
+    departureCode: FlightAirportCode;
+    destinationCode: FlightAirportCode;
+  }) =>
+    apiRequest<{
+      generatedAtManila: string;
+      departureCode: FlightAirportCode;
+      destinationCode: FlightAirportCode;
+      dates: AlternativeDateOption[];
+    }>('/api/public/compare-dates', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getPublicWeatherAlerts: (refresh = false) =>
+    apiRequest<PublicWeatherAlertsResponse>(
+      `/api/public/weather-alerts${refresh ? '?refresh=true' : ''}`
+    ),
+
+  getPublicMarineWeather: (refresh = false) =>
+    apiRequest<PublicMarineWeatherResponse>(
+      `/api/public/marine-weather${refresh ? '?refresh=true' : ''}`
+    ),
+
+  generatePublicReport: (payload: {
+    reportType: PublicReportType;
+    stationId?: StationId;
+    departureCode?: FlightAirportCode;
+    arrivalCode?: FlightAirportCode;
+    travelDate?: string;
+    trip?: SessionTripInput;
+    aiRecord?: {
+      capabilityTitle: string;
+      summary: string;
+      sections: { heading: string; body: string }[];
+      generatedAtManila: string;
+      sources: string[];
+    };
+  }) =>
+    apiRequest<PublicReportPayload>('/api/public/reports', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   // AI Capabilities (AI-01 through AI-10)
   getAICapabilities: () =>
     apiRequest<{
@@ -116,6 +203,7 @@ export const skyguardApi = {
     stationId: StationId;
     language?: AILanguage;
     question?: string;
+    tripContext?: SessionTripInput;
   }) =>
     apiRequest<AIAnalysisRecord>('/api/ai/analyze', {
       method: 'POST',

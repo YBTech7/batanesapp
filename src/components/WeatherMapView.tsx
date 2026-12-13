@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { Crosshair, ExternalLink, Layers, Pause, Play, RefreshCw } from 'lucide-react';
+import {
+  Crosshair,
+  ExternalLink,
+  Layers,
+  Maximize2,
+  Minimize2,
+  Pause,
+  Play,
+  RefreshCw,
+  RotateCcw,
+} from 'lucide-react';
 import type {
   MapLayerCatalogResponse,
   StationId,
@@ -70,13 +80,15 @@ export function WeatherMapView({
   const [baseStyle, setBaseStyle] = useState<BaseMapStyle>('osm');
   const [catalog, setCatalog] = useState<MapLayerCatalogResponse | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Independent layer toggles (Phase 3)
+  // Independent layer toggles
   const [showRadar, setShowRadar] = useState(true);
   const [showSatellite, setShowSatellite] = useState(false);
   const [showWindVectors, setShowWindVectors] = useState(true);
   const [showCloudLabels, setShowCloudLabels] = useState(false);
   const [showRainLabels, setShowRainLabels] = useState(false);
+  const [showMarineLabels, setShowMarineLabels] = useState(false);
   const [showAirports, setShowAirports] = useState(true);
   const [showCorridors, setShowCorridors] = useState(false);
   const [showCycloneInfo, setShowCycloneInfo] = useState(false);
@@ -109,6 +121,14 @@ export function WeatherMapView({
     void loadLayers(false);
   }, []);
 
+  // Re-invalidate Leaflet viewport size when fullscreen toggles
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      mapRef.current?.invalidateSize();
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [isFullscreen]);
+
   // Initialize Leaflet Map once
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
@@ -138,8 +158,8 @@ export function WeatherMapView({
         probeMarkerRef.current = L.circleMarker([lat, lng], {
           radius: 7,
           color: '#0F4C81',
-          fillColor: '#38bdf8',
-          fillOpacity: 0.85,
+          fillColor: '#70E9CE',
+          fillOpacity: 0.9,
           weight: 2,
         }).addTo(map);
       }
@@ -164,7 +184,6 @@ export function WeatherMapView({
     };
   }, []);
 
-  // Base map switch
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -179,7 +198,6 @@ export function WeatherMapView({
     baseLayerRef.current.bringToBack();
   }, [baseStyle]);
 
-  // Precipitation Radar Layer (RainViewer Past Frames)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -198,7 +216,6 @@ export function WeatherMapView({
     }).addTo(map);
   }, [showRadar, currentFrame, layerOpacity, catalog]);
 
-  // Verified NASA GIBS / JMA Himawari AHI Band 13 Clean IR Satellite Layer
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -218,7 +235,6 @@ export function WeatherMapView({
     }).addTo(map);
   }, [showSatellite, catalog, layerOpacity]);
 
-  // Airport Runway Axes Layer
   useEffect(() => {
     const group = runwaysLayerRef.current;
     if (!group) return;
@@ -239,7 +255,6 @@ export function WeatherMapView({
     });
   }, [showAirports]);
 
-  // Flight Corridors Layer (MNL↔BSO, CRK↔BSO, BSO↔RPUY)
   useEffect(() => {
     const group = corridorsLayerRef.current;
     const map = mapRef.current;
@@ -254,10 +269,10 @@ export function WeatherMapView({
           [corridor.to.lat, corridor.to.lon],
         ],
         {
-          color: '#0284c7',
+          color: '#006E70',
           weight: 2.5,
           dashArray: '6 6',
-          opacity: 0.85,
+          opacity: 0.88,
         }
       )
         .bindTooltip(`${corridor.label} — ${corridor.carriers}`)
@@ -265,7 +280,7 @@ export function WeatherMapView({
 
       L.circleMarker([corridor.from.lat, corridor.from.lon], {
         radius: 5,
-        color: '#0f4c81',
+        color: '#0F4C81',
         fillColor: '#ffffff',
         fillOpacity: 1,
         weight: 2,
@@ -275,23 +290,26 @@ export function WeatherMapView({
     });
   }, [showCorridors, catalog]);
 
-  // Station Telemetry Pins (Wind Vectors / Cloud % / Rainfall mm/h — No Fabricated Interpolation!)
+  // Station Telemetry Pins with Interactive Popups
   useEffect(() => {
     const group = markersLayerRef.current;
     if (!group) return;
     group.clearLayers();
-    if (!showWindVectors && !showCloudLabels && !showRainLabels && !showAirports) return;
+    if (!showWindVectors && !showCloudLabels && !showRainLabels && !showMarineLabels && !showAirports) {
+      return;
+    }
 
     const bandColor: Record<string, string> = {
-      NOMINAL: '#15803d',
+      NOMINAL: '#006E70',
       WATCH: '#b45309',
       ELEVATED: '#c2410c',
       SEVERE: '#b91c1c',
     };
 
+    const safeSummaries = Array.isArray(summaries) ? summaries : [];
     BATANES_STATIONS.forEach((st) => {
-      const snap = summaries.find((s) => s.station.id === st.id);
-      const color = snap ? bandColor[snap.advisoryBand] : '#0f4c81';
+      const snap = safeSummaries.find((s) => s.station.id === st.id);
+      const color = snap ? bandColor[snap.advisoryBand] : '#0F4C81';
       const isActive = st.id === selectedStation;
       const rotation = snap?.windDirectionDeg ?? 0;
 
@@ -308,6 +326,9 @@ export function WeatherMapView({
             snap.precipitationMm !== null ? `${snap.precipitationMm.toFixed(1)}mm` : '0mm'
           );
         }
+        if (showMarineLabels) {
+          labelParts.push(snap.waveHeightM !== null ? `Wave ${snap.waveHeightM.toFixed(1)}m` : 'Wave N/A');
+        }
       }
 
       const icon = L.divIcon({
@@ -320,7 +341,7 @@ export function WeatherMapView({
               border-radius:9999px;
               background:${color};
               border:2px solid #ffffff;
-              box-shadow:0 2px 8px rgba(15,23,42,0.35);
+              box-shadow:0 2px 8px rgba(8,36,59,0.4);
               display:flex;
               align-items:center;
               justify-content:center;
@@ -333,7 +354,7 @@ export function WeatherMapView({
               margin-top:3px;
               padding:1px 6px;
               border-radius:4px;
-              background:rgba(15,23,42,0.9);
+              background:rgba(8,36,59,0.92);
               color:#ffffff;
               font-size:10px;
               font-family:JetBrains Mono,monospace;
@@ -344,7 +365,22 @@ export function WeatherMapView({
         iconSize: [0, 0],
       });
 
-      const marker = L.marker([st.lat, st.lon], { icon }).addTo(group);
+      const popupHtml = snap
+        ? `
+          <div style="font-size:12px;min-width:190px;line-height:1.45;">
+            <div style="font-weight:700;margin-bottom:2px;">${st.name}</div>
+            <div style="font-size:11px;opacity:0.8;margin-bottom:6px;">${st.municipality} · ${st.code} (${snap.advisoryBand})</div>
+            <div><strong>Condition:</strong> ${snap.conditionLabel}</div>
+            <div><strong>Temp:</strong> ${snap.temperatureC !== null ? `${snap.temperatureC.toFixed(1)}°C` : 'N/A'}</div>
+            <div><strong>Wind / Gust:</strong> ${snap.windSpeedKt ?? 'N/A'} / ${snap.windGustsKt ?? 'N/A'} kt ${snap.windCardinal}</div>
+            <div><strong>Rain:</strong> ${snap.precipitationMm !== null ? `${snap.precipitationMm.toFixed(1)} mm/h` : 'N/A'}</div>
+            <div><strong>Wave Height:</strong> ${snap.waveHeightM !== null ? `${snap.waveHeightM.toFixed(2)} m` : 'Unavailable'}</div>
+            <div style="font-size:10px;opacity:0.7;margin-top:4px;">Model PHT: ${snap.observedAtManila}</div>
+          </div>
+        `
+        : `<div style="font-size:12px;"><strong>${st.name}</strong><br/>Loading telemetry...</div>`;
+
+      const marker = L.marker([st.lat, st.lon], { icon }).bindPopup(popupHtml).addTo(group);
       marker.on('click', () => {
         onSelectStation(st.id);
       });
@@ -356,10 +392,10 @@ export function WeatherMapView({
     showWindVectors,
     showCloudLabels,
     showRainLabels,
+    showMarineLabels,
     showAirports,
   ]);
 
-  // Playback loop for Radar frames
   useEffect(() => {
     if (!playing || radarFrames.length <= 1) return;
     const timer = setInterval(() => {
@@ -376,6 +412,18 @@ export function WeatherMapView({
     }
   };
 
+  const resetBatanesView = () => {
+    if (mapRef.current) {
+      mapRef.current.flyTo([20.47, 121.92], 10, { duration: 0.6 });
+    }
+  };
+
+  const fitAllStations = () => {
+    if (!mapRef.current) return;
+    const bounds = L.latLngBounds(BATANES_STATIONS.map((s) => [s.lat, s.lon] as [number, number]));
+    mapRef.current.fitBounds(bounds.pad(0.2));
+  };
+
   const fitCorridorsView = () => {
     setShowCorridors(true);
     if (mapRef.current) {
@@ -387,38 +435,78 @@ export function WeatherMapView({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-            Interactive Batanes Radar, Satellite &amp; Aviation Map
+          <h1 className="text-2xl font-bold text-[#08243B] dark:text-white">
+            Interactive Batanes Weather, Radar &amp; Aviation Map
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Verified RainViewer precipitation radar, NASA EOSDIS GIBS / JMA Himawari IR satellite,
-            station telemetry, flight corridors, and coordinate probe
+            Verified RainViewer radar, NASA GIBS Himawari IR satellite, station popups, marine waves, flight corridors &amp; coordinate probe
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void loadLayers(true)}
-          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Reload Map Layers</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={resetBatanesView}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reset Map</span>
+          </button>
+          <button
+            type="button"
+            onClick={fitAllStations}
+            className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+          >
+            Fit All 6 Stations
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsFullscreen((f) => !f)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-[#0F4C81] dark:text-[#70E9CE] hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+          >
+            {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            <span>{isFullscreen ? 'Exit Fullscreen' : 'Fullscreen Map'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void loadLayers(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Reload Layers</span>
+          </button>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        {/* Left Control & Point Probe Column */}
-        <aside className="lg:col-span-4 space-y-5">
-          {/* Layer Controls */}
+      <div
+        className={
+          isFullscreen
+            ? 'fixed inset-4 z-50 grid grid-cols-1 lg:grid-cols-12 gap-4 bg-[#F0F5F6] dark:bg-[#061726] p-4 rounded-2xl border border-slate-300 dark:border-slate-700 shadow-2xl overflow-auto'
+            : 'grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch'
+        }
+      >
+        {/* Left Control & Metadata Column */}
+        <aside className="lg:col-span-4 space-y-4">
+          {isFullscreen && (
+            <button
+              type="button"
+              onClick={() => setIsFullscreen(false)}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-[#08243B] text-white cursor-pointer"
+            >
+              <Minimize2 className="w-3.5 h-3.5" />
+              <span>Close Fullscreen Map</span>
+            </button>
+          )}
+
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
-              <Layers className="w-4 h-4 text-slate-500" />
-              <span>Independent Map Layers</span>
+            <div className="flex items-center gap-2 text-sm font-semibold text-[#08243B] dark:text-white">
+              <Layers className="w-4 h-4 text-[#006E70]" />
+              <span>Map Layers &amp; Telemetry Overlays</span>
             </div>
 
             <div className="space-y-2">
               <div className="text-xs text-slate-500 dark:text-slate-400">Base Cartography</div>
-              <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800">
+              <div className="grid grid-cols-3 gap-1 p-1 bg-[#F0F5F6] dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-800">
                 {(Object.keys(BASE_LAYERS) as BaseMapStyle[]).map((style) => (
                   <button
                     key={style}
@@ -426,8 +514,8 @@ export function WeatherMapView({
                     onClick={() => setBaseStyle(style)}
                     className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                       baseStyle === style
-                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400'
+                        ? 'bg-[#0F4C81] text-white'
+                        : 'text-slate-600 dark:text-slate-300'
                     }`}
                   >
                     {BASE_LAYERS[style].label}
@@ -436,109 +524,56 @@ export function WeatherMapView({
               </div>
             </div>
 
-            {/* 8 Independent Layer Checkboxes */}
-            <div className="space-y-2 pt-1">
-              <div className="text-xs text-slate-500 dark:text-slate-400">
-                Atmospheric &amp; Aviation Overlays
-              </div>
-              <div className="space-y-2 text-xs">
-                <label className="flex items-center justify-between gap-2 cursor-pointer">
-                  <span className="text-slate-800 dark:text-slate-200">
-                    1. Precipitation Radar (RainViewer)
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={showRadar}
-                    onChange={(e) => setShowRadar(e.target.checked)}
-                  />
-                </label>
-
-                <label className="flex items-center justify-between gap-2 cursor-pointer">
-                  <span className="text-slate-800 dark:text-slate-200">
-                    2. Satellite IR (NASA GIBS Himawari)
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={showSatellite}
-                    disabled={catalog !== null && !catalog.satelliteImagery.available}
-                    onChange={(e) => setShowSatellite(e.target.checked)}
-                  />
-                </label>
-
-                <label className="flex items-center justify-between gap-2 cursor-pointer">
-                  <span className="text-slate-800 dark:text-slate-200">
-                    3. Station Wind Vectors
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={showWindVectors}
-                    onChange={(e) => setShowWindVectors(e.target.checked)}
-                  />
-                </label>
-
-                <label className="flex items-center justify-between gap-2 cursor-pointer">
-                  <span className="text-slate-800 dark:text-slate-200">
-                    4. Cloud Coverage (Per-Station %)
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={showCloudLabels}
-                    onChange={(e) => setShowCloudLabels(e.target.checked)}
-                  />
-                </label>
-
-                <label className="flex items-center justify-between gap-2 cursor-pointer">
-                  <span className="text-slate-800 dark:text-slate-200">
-                    5. Rainfall Intensity (Per-Station mm/h)
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={showRainLabels}
-                    onChange={(e) => setShowRainLabels(e.target.checked)}
-                  />
-                </label>
-
-                <label className="flex items-center justify-between gap-2 cursor-pointer">
-                  <span className="text-slate-800 dark:text-slate-200">
-                    6. Airport Runways (RPUO &amp; RPUY)
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={showAirports}
-                    onChange={(e) => setShowAirports(e.target.checked)}
-                  />
-                </label>
-
-                <label className="flex items-center justify-between gap-2 cursor-pointer">
-                  <span className="text-slate-800 dark:text-slate-200">
-                    7. Flight Corridors (MNL/CRK ↔ BSO)
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={showCorridors}
-                    onChange={(e) => setShowCorridors(e.target.checked)}
-                  />
-                </label>
-
-                <label className="flex items-center justify-between gap-2 cursor-pointer">
-                  <span className="text-slate-800 dark:text-slate-200">
-                    8. Tropical Cyclone Advisory Panel
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={showCycloneInfo}
-                    onChange={(e) => setShowCycloneInfo(e.target.checked)}
-                  />
-                </label>
-              </div>
+            <div className="space-y-2 pt-1 text-xs">
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span>1. Precipitation Radar (RainViewer)</span>
+                <input type="checkbox" checked={showRadar} onChange={(e) => setShowRadar(e.target.checked)} />
+              </label>
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span>2. Satellite IR (NASA GIBS Himawari)</span>
+                <input
+                  type="checkbox"
+                  checked={showSatellite}
+                  disabled={catalog !== null && !catalog.satelliteImagery.available}
+                  onChange={(e) => setShowSatellite(e.target.checked)}
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span>3. Wind Direction &amp; Speed Vectors</span>
+                <input type="checkbox" checked={showWindVectors} onChange={(e) => setShowWindVectors(e.target.checked)} />
+              </label>
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span>4. Cloud Coverage (Per-Station %)</span>
+                <input type="checkbox" checked={showCloudLabels} onChange={(e) => setShowCloudLabels(e.target.checked)} />
+              </label>
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span>5. Rainfall Intensity (mm/h)</span>
+                <input type="checkbox" checked={showRainLabels} onChange={(e) => setShowRainLabels(e.target.checked)} />
+              </label>
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span>6. Marine Wave Heights (m)</span>
+                <input type="checkbox" checked={showMarineLabels} onChange={(e) => setShowMarineLabels(e.target.checked)} />
+              </label>
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span>7. Airport Runways (RPUO &amp; RPUY)</span>
+                <input type="checkbox" checked={showAirports} onChange={(e) => setShowAirports(e.target.checked)} />
+              </label>
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span>8. Flight Corridors (MNL/CRK ↔ BSO)</span>
+                <input type="checkbox" checked={showCorridors} onChange={(e) => setShowCorridors(e.target.checked)} />
+              </label>
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span>9. Tropical Cyclone Advisory Panel</span>
+                <input type="checkbox" checked={showCycloneInfo} onChange={(e) => setShowCycloneInfo(e.target.checked)} />
+              </label>
             </div>
 
-            {/* Radar Playback & Opacity */}
+            {/* Radar Playback */}
             {showRadar && (
               <div className="space-y-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-slate-500 dark:text-slate-400">Radar Frame (PHT)</span>
-                  <span className="font-mono-tabular font-medium text-slate-900 dark:text-white">
+                  <span className="font-mono-tabular font-medium text-[#08243B] dark:text-white">
                     {currentFrame
                       ? currentFrame.manilaLabel
                       : catalog?.precipitationRadar.error
@@ -546,7 +581,6 @@ export function WeatherMapView({
                         : 'Loading...'}
                   </span>
                 </div>
-
                 {radarFrames.length > 0 && (
                   <div className="flex items-center gap-3">
                     <button
@@ -571,36 +605,45 @@ export function WeatherMapView({
                     />
                   </div>
                 )}
-
-                {catalog?.precipitationRadar.legend && (
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Legend: {catalog.precipitationRadar.legend}
-                  </p>
-                )}
               </div>
             )}
 
-            {/* Satellite Metadata & Attribution */}
-            {showSatellite && catalog && (
+            {/* Layer Metadata & Attribution */}
+            {catalog && (
               <div className="pt-3 border-t border-slate-200 dark:border-slate-800 text-[11px] space-y-1 text-slate-600 dark:text-slate-400">
-                <div className="font-semibold text-slate-800 dark:text-slate-200">
-                  {catalog.satelliteImagery.product}
+                <div className="font-semibold text-[#08243B] dark:text-slate-200">
+                  Layer Metadata &amp; Attribution
                 </div>
                 <div>
-                  Status:{' '}
-                  {catalog.satelliteImagery.available
-                    ? `Live (${catalog.satelliteImagery.manilaLabel})`
+                  <strong>Radar:</strong> {catalog.precipitationRadar.provider} ·{' '}
+                  {catalog.precipitationRadar.available
+                    ? `${radarFrames.length} past frames`
                     : 'Unavailable'}
                 </div>
-                <div>{catalog.satelliteImagery.attribution}</div>
+                <div>
+                  <strong>Legend:</strong> {catalog.precipitationRadar.legend}
+                </div>
+                <div>
+                  <strong>Satellite:</strong> {catalog.satelliteImagery.product} (
+                  {catalog.satelliteImagery.available
+                    ? catalog.satelliteImagery.manilaLabel
+                    : 'Unavailable'}
+                  )
+                </div>
+                <div>
+                  <strong>Coverage:</strong> Batanes Province &amp; Luzon Strait (19–22°N, 120–123.5°E)
+                </div>
+                <div>
+                  <strong>Attribution:</strong> {catalog.precipitationRadar.attribution} ·{' '}
+                  {catalog.satelliteImagery.attribution} · Open-Meteo
+                </div>
               </div>
             )}
 
-            {/* Tropical Cyclone Honest Status Panel */}
             {showCycloneInfo && catalog && (
               <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-xs space-y-1.5">
                 <div className="font-semibold text-amber-900 dark:text-amber-200">
-                  Tropical Cyclone Track Layer: Official PAGASA Feed Required
+                  Tropical Cyclone Track: Official PAGASA Feed Required
                 </div>
                 <p className="text-amber-800 dark:text-amber-300 leading-relaxed">
                   {catalog.tropicalCyclone.note}
@@ -609,7 +652,7 @@ export function WeatherMapView({
                   href={catalog.tropicalCyclone.officialUrl}
                   target="_blank"
                   rel="noreferrer noopener"
-                  className="inline-flex items-center gap-1 font-semibold text-[#0F4C81] dark:text-sky-400 hover:underline"
+                  className="inline-flex items-center gap-1 font-semibold text-[#0F4C81] dark:text-[#70E9CE] hover:underline"
                 >
                   <span>Open Official PAGASA Bulletins</span>
                   <ExternalLink className="w-3 h-3" />
@@ -642,13 +685,13 @@ export function WeatherMapView({
           {/* Quick Jump to Station & Regional Corridors */}
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                Focus Sector
+              <div className="text-sm font-semibold text-[#08243B] dark:text-white">
+                Focus Location
               </div>
               <button
                 type="button"
                 onClick={fitCorridorsView}
-                className="text-xs font-medium text-[#0F4C81] dark:text-sky-400 hover:underline cursor-pointer"
+                className="text-xs font-semibold text-[#0F4C81] dark:text-[#70E9CE] hover:underline cursor-pointer"
               >
                 View Flight Corridors
               </button>
@@ -661,7 +704,7 @@ export function WeatherMapView({
                   onClick={() => flyToStation(st.id)}
                   className={`px-3 py-2 text-left text-xs rounded-lg border transition-colors cursor-pointer ${
                     st.id === selectedStation
-                      ? 'border-[#0F4C81] bg-[#0F4C81]/5 text-[#0F4C81] dark:border-sky-400 dark:text-sky-300'
+                      ? 'border-[#0F4C81] bg-[#0F4C81]/10 text-[#0F4C81] dark:border-[#70E9CE] dark:text-[#70E9CE]'
                       : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                   }`}
                 >
@@ -674,8 +717,8 @@ export function WeatherMapView({
 
           {/* Live Coordinate Weather Probe */}
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
-              <Crosshair className="w-4 h-4 text-slate-500" />
+            <div className="flex items-center gap-2 text-sm font-semibold text-[#08243B] dark:text-white">
+              <Crosshair className="w-4 h-4 text-[#006E70]" />
               <span>Coordinate Weather Probe</span>
             </div>
             {probeLoading ? (
@@ -685,7 +728,7 @@ export function WeatherMapView({
             ) : probeBundle ? (
               <div className="space-y-2 text-xs">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono-tabular font-semibold text-slate-900 dark:text-white">
+                  <span className="font-mono-tabular font-semibold text-[#08243B] dark:text-white">
                     {probeBundle.station.lat.toFixed(3)}°N, {probeBundle.station.lon.toFixed(3)}°E
                   </span>
                   <AdvisoryLabel band={probeBundle.risk.overallBand} />
@@ -731,16 +774,15 @@ export function WeatherMapView({
               </div>
             ) : (
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Click anywhere inside Batanes or the Luzon Strait (19–22°N, 120–123.5°E) to sample
-                live surface winds, pressure, rain, and wave height.
+                Click any marker for station popups, or click anywhere inside Batanes / Luzon Strait (19–22°N, 120–123.5°E) to sample live weather.
               </p>
             )}
           </div>
         </aside>
 
         {/* Right Interactive Map Stage */}
-        <div className="lg:col-span-8 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-900 min-h-[540px] flex flex-col">
-          <div ref={mapContainerRef} className="w-full flex-1 min-h-[540px]" />
+        <div className="lg:col-span-8 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-[#08243B] min-h-[560px] flex flex-col">
+          <div ref={mapContainerRef} className="w-full flex-1 min-h-[560px]" />
         </div>
       </div>
     </div>
