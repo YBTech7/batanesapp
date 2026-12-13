@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useRef, useCallback, useEffect, useState } from 'react';
+import { PublicPlanner, type PublicTrip } from './components/PublicPlanner.tsx';
+import type { AIAnalysisRecord } from './shared/types.ts';
 import { Menu, X } from 'lucide-react';
 import type {
   AILanguage,
@@ -30,6 +32,10 @@ export default function App() {
   const [refreshing, setRefreshing] = useState(false);
   const [weatherError, setWeatherError] = useState<string | null>(null);
 
+  const privatePortal = window.location.pathname === '/account';
+  const [trips, setTrips] = useState<PublicTrip[]>([]);
+  const [context, setContext] = useState<PublicTrip | null>(null);
+  const [history, setHistory] = useState<AIAnalysisRecord[]>([]);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [preferences, setPreferences] = useState<UserPreferences | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -56,22 +62,28 @@ export default function App() {
     }
   }, [darkMode]);
 
+  const request = useRef(0);
   const loadStationData = useCallback(async (stationId: StationId, forceRefresh = false) => {
+    const id = ++request.current;
     setRefreshing(true);
+    setBundle(null);
+    setSummaries([]);
     setWeatherError(null);
+    void skyguardApi.getWeatherSummary(forceRefresh).then(res => {
+      if (id === request.current) setSummaries(res.summaries);
+    }).catch(() => {
+      if (id === request.current) setSummaries([]);
+    });
     try {
-      const [stationBundle, summaryRes] = await Promise.all([
-        skyguardApi.getStationWeather(stationId, forceRefresh),
-        skyguardApi.getWeatherSummary(forceRefresh),
-      ]);
-      setBundle(stationBundle);
-      setSummaries(summaryRes.summaries);
+      const stationBundle = await skyguardApi.getStationWeather(stationId, forceRefresh);
+      if (id === request.current) setBundle(stationBundle);
     } catch (err) {
+      if (id !== request.current) return;
       setWeatherError(
         err instanceof Error ? err.message : 'Unable to fetch live Batanes meteorological feeds.'
       );
     } finally {
-      setRefreshing(false);
+      if (id === request.current) setRefreshing(false);
     }
   }, []);
 
@@ -165,11 +177,13 @@ export default function App() {
 
           {/* Zone 3: Single Primary Action + Mobile Drawer Toggle */}
           <div className="flex items-center gap-2 shrink-0">
-            {user ? (
+            {!privatePortal ? (
+              <button className="rounded-lg bg-[#0F4C81] text-white px-3 py-2 text-xs" onClick={() => {setActiveTab('trips');setMobileMenuOpen(false)}}>Plan trip</button>
+            ) : user ? (
               <button
                 type="button"
                 onClick={() => {
-                  setAccountSubTab('profile');
+                  setAccountSubTab(privatePortal ? 'profile' : 'help');
                   setActiveTab('account');
                 }}
                 className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
@@ -225,20 +239,21 @@ export default function App() {
           <button
             type="button"
             onClick={() => {
-              setAccountSubTab('profile');
+              setAccountSubTab(privatePortal ? 'profile' : 'help');
               setActiveTab('account');
               setMobileMenuOpen(false);
             }}
             className="text-left px-3 py-2.5 text-sm font-medium rounded-lg text-slate-600 dark:text-slate-400"
           >
-            Account, Help &amp; Privacy
+            Help &amp; Privacy
           </button>
         </nav>
       )}
 
       {/* Main Content Viewport */}
       <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-        {activeTab === 'overview' && (
+        {!privatePortal && activeTab === 'overview' && <p className="mb-4 text-sm">Public weather outlook · Explore forecasts, plan a trip or generate a briefing without an account.</p>}
+        {activeTab === 'overview'  && (
           <OverviewView
             bundle={bundle}
             summaries={summaries}
@@ -276,11 +291,20 @@ export default function App() {
             selectedStation={selectedStation}
             onSelectStation={setSelectedStation}
             user={user}
+            guestHistory={history}
+            onHistoryChange={setHistory}
+            trip={context?.station === selectedStation ? context : null}
             defaultLanguage={defaultLanguage}
           />
         )}
 
-        {activeTab === 'trips' && (
+        {activeTab === 'trips' && !privatePortal && (
+          <PublicPlanner station={selectedStation} select={setSelectedStation} bundle={bundle}
+            pending={refreshing} retry={() => void loadStationData(selectedStation,true)}
+            trips={trips} update={items => {setTrips(items);setContext(null)}}
+            explain={trip => {setContext(trip);setActiveTab('ai')}} />
+        )}
+        {activeTab === 'trips' && privatePortal && (
           <TripsPlannerView
             user={user}
             bundle={bundle}
@@ -290,11 +314,11 @@ export default function App() {
         )}
 
         {activeTab === 'flights' && (
-          <FlightsAlertsView user={user} onOpenAuth={() => setAuthModalOpen(true)} />
+          <FlightsAlertsView publicStations={privatePortal ? undefined : summaries} user={user} onOpenAuth={() => setAuthModalOpen(true)} />
         )}
 
         {activeTab === 'account' && (
-          <AccountSettingsView
+          <AccountSettingsView publicMode={!privatePortal}
             user={user}
             preferences={preferences}
             initialSubTab={accountSubTab}
@@ -345,7 +369,7 @@ export default function App() {
         </div>
       </footer>
 
-      <AuthModal
+      {privatePortal && <AuthModal
         open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
         onAuthenticated={(authedUser) => {
@@ -354,7 +378,7 @@ export default function App() {
             setActiveTab('admin');
           }
         }}
-      />
+      />}
     </div>
   );
 }

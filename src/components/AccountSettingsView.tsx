@@ -5,6 +5,7 @@ import { AVIATION_COMPLIANCE_NOTICE, BATANES_STATIONS } from '../shared/weatherM
 import { skyguardApi } from '../lib/api.ts';
 
 interface AccountSettingsViewProps {
+  publicMode?: boolean;
   user: AuthUser | null;
   preferences: UserPreferences | null;
   initialSubTab?: 'profile' | 'help' | 'privacy';
@@ -15,6 +16,7 @@ interface AccountSettingsViewProps {
 }
 
 export function AccountSettingsView({
+  publicMode,
   user,
   preferences,
   initialSubTab = 'profile',
@@ -105,7 +107,7 @@ export function AccountSettingsView({
       <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-            Account Settings, Help Center &amp; Privacy Policy
+            Help Center &amp; Privacy Policy
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             Y &amp; B Technology · Batanes SkyGuard AI 1.0 Operator Preferences &amp; Documentation
@@ -119,7 +121,7 @@ export function AccountSettingsView({
               { id: 'help', label: 'Help Center', icon: HelpCircle },
               { id: 'privacy', label: 'Privacy Policy', icon: Shield },
             ] as const
-          ).map((t) => {
+          ).filter(t => !publicMode || t.id !== 'profile').map((t) => {
             const Icon = t.icon;
             return (
               <button
@@ -140,7 +142,7 @@ export function AccountSettingsView({
         </div>
       </div>
 
-      {subTab === 'profile' && (
+      {!publicMode && subTab === 'profile' && (
         <>
           {!user ? (
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center space-y-3">
@@ -387,8 +389,7 @@ export function AccountSettingsView({
             Privacy Policy &amp; Data Isolation Notice
           </h2>
           <p className="text-xs leading-relaxed">
-            Batanes SkyGuard AI 1.0 is operated by <strong>Y &amp; B Technology</strong>. We
-            collect only the minimum information required to provide personalized weather alerts,
+            Batanes SkyGuard AI 1.0 is operated by <strong>Y &amp; B Technology</strong>. Public trips and briefing history clear on reload. AI requests send your question or chosen itinerary to the server and may use Gemini. For private accounts we collect the minimum information required to provide personalized weather alerts,
             saved trip tracking, and AI weather briefings: your display name, email address,
             salted password hash (or Supabase Auth identity), alert thresholds, saved trip dates,
             and alert delivery logs.

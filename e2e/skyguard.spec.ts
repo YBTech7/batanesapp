@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('Batanes SkyGuard AI 1.0 — End-to-End Browser Verification', () => {
-  test('renders overview, navigates core views, opens auth modal, and displays help/privacy', async ({
+  test('renders overview, navigates core views, checks public trip planning, and displays help/privacy', async ({
     page,
     viewport,
   }) => {
@@ -29,16 +29,19 @@ test.describe('Batanes SkyGuard AI 1.0 — End-to-End Browser Verification', () 
     // Weather Map view
     await navigateTo('Weather Map');
     await expect(page.getByText('Interactive Batanes Radar, Satellite & Aviation Map')).toBeVisible();
-    await expect(page.getByText('NASA GIBS Himawari')).toBeVisible();
+    await expect(page.getByText('Satellite IR (NASA GIBS Himawari)')).toBeVisible();
 
     // AI Intelligence view
     await navigateTo('AI Intelligence');
     await expect(page.getByText('Ten AI Meteorological Intelligence Capabilities')).toBeVisible();
-    await expect(page.getByText('AI-01')).toBeVisible();
+    await expect(page.getByText('AI-01', {exact:true})).toBeVisible();
 
     // Trips Planner view
     await navigateTo('Trips');
-    await expect(page.getByText('Saved Trips & Batanes Flight Weather Planner')).toBeVisible();
+    await expect(page.getByText('Batanes trip planner')).toBeVisible();
+    await page.getByRole('button', { name: 'Keep trip in this tab' }).click();
+    await expect(page.getByRole('button', { name: 'Remove' })).toBeVisible();
+    await expect(page.getByText(/sign in/i)).toHaveCount(0);
 
     // Flights & Alerts view
     await navigateTo('Flights & Alerts');
@@ -48,12 +51,39 @@ test.describe('Batanes SkyGuard AI 1.0 — End-to-End Browser Verification', () 
     await page.getByRole('button', { name: 'Help Center' }).click();
     await expect(page.getByText('Operator & Traveler Help Center')).toBeVisible();
 
-    await page.getByRole('button', { name: 'Privacy Policy' }).click();
+    await page.getByRole('button', { name: 'Privacy Policy', exact: true }).last().click();
     await expect(page.getByText('Privacy Policy & Data Isolation Notice')).toBeVisible();
 
-    // Auth Modal opens cleanly
+    await expect(page.getByText(/sign in/i)).toHaveCount(0);
+    await navigateTo('Trips');
+    await page.getByRole('button', { name: 'Remove' }).click();
+    await expect(page.getByRole('button', { name: 'Remove' })).toHaveCount(0);
+    await page.goto('/account');
     await page.getByRole('button', { name: 'Sign In' }).first().click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.getByLabel('Close authentication modal').click();
   });
+});
+
+test('a visitor can generate station details and choose a travel briefing without a private API', async ({page}) => {
+  const privateCalls: string[] = [];
+  page.on('request', req => {
+    if (/\/api\/(auth|subscriptions|preferences|trips|admin|ai\/history|notifications)\b/.test(req.url())) privateCalls.push(req.url());
+  });
+  await page.route('**/api/weather/station/**', async route => {
+    await route.fulfill({status:503,json:{error:'Station unavailable'}});
+  });
+  await page.goto('/');
+  await page.getByRole('button',{name:'Plan trip',exact:true}).click();
+  const dateKey = await page.getByLabel('Travel date').inputValue();
+  await page.route('**/api/weather/station/**', route => route.fulfill({json:{
+    station:{id:'basco_airport'}, daily7d:[{dateKey,conditionLabel:'Clear skies',precipitationProbabilityMaxPct:0}]
+  }}));
+  await page.getByRole('button',{name:'Refresh forecast'}).click();
+  await expect(page.getByText('Clear skies')).toBeVisible();
+  await expect(page.getByText('0 %',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Open AI travel briefing'}).click();
+  await expect(page.getByRole('button',{name:'Run AI-09'})).toBeVisible();
+  await expect(page.getByText(/sign in/i)).toHaveCount(0);
+  expect(privateCalls).toEqual([]);
 });

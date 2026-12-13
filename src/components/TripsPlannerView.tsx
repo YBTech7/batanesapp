@@ -22,7 +22,7 @@ interface TripsPlannerViewProps {
   onNavigateAI: () => void;
 }
 
-const ROUTE_PRESETS = [
+export const ROUTE_PRESETS = [
   'Manila (MNL) → Basco (BSO)',
   'Basco (BSO) → Manila (MNL)',
   'Clark (CRK) → Basco (BSO)',

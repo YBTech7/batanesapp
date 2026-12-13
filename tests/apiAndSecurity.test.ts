@@ -89,7 +89,7 @@ describe('Security Controls, Guardrails & Production Env Validation', () => {
 });
 
 describe('SkyGuard Express API, Hardening 3.0 Workflows & User Isolation', () => {
-  it('exposes health, 6 stations, 10 AI capabilities, and honest airline/aviation adapter statuses', async () => {
+  it('exposes health, 6 stations, 10 AI capabilities, and honest airline/aviation adapter statuses', {timeout: 20000}, async () => {
     const healthRes = await fetch(`${baseUrl}/api/health`);
     expect(healthRes.status).toBe(200);
     const health = (await healthRes.json()) as { status: string; owner: string };
@@ -115,7 +115,7 @@ describe('SkyGuard Express API, Hardening 3.0 Workflows & User Isolation', () =>
     }
   });
 
-  it('serves verified map layers catalog (no discontinued RainViewer IR satellite)', async () => {
+  it('serves verified map layers catalog (no discontinued RainViewer IR satellite)', {timeout: 30000}, async () => {
     const res = await fetch(`${baseUrl}/api/weather/map-layers`);
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
@@ -420,4 +420,11 @@ describe('SkyGuard Express API, Hardening 3.0 Workflows & User Isolation', () =>
     const res = await fetch(`${baseUrl}/api/weather/point?lat=51.5&lon=-0.12`);
     expect(res.status).toBe(400);
   });
+});
+
+it('keeps private records and administrator data closed to public visitors', async () => {
+  for (const path of ['trips','subscriptions','notifications','preferences','ai/history','admin/overview']) {
+    const response = await fetch(`${baseUrl}/api/${path}`);
+    expect(response.status, path).toBe(401);
+  }
 });

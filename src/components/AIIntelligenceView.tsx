@@ -13,6 +13,9 @@ import { skyguardApi } from '../lib/api.ts';
 import { AdvisoryLabel } from './AdvisoryBadge.tsx';
 
 interface AIIntelligenceViewProps {
+  trip: import('./PublicPlanner.tsx').PublicTrip | null;
+  guestHistory: AIAnalysisRecord[];
+  onHistoryChange: (items: AIAnalysisRecord[]) => void;
   selectedStation: StationId;
   onSelectStation: (id: StationId) => void;
   user: AuthUser | null;
@@ -23,17 +26,18 @@ export function AIIntelligenceView({
   selectedStation,
   onSelectStation,
   user,
-  defaultLanguage,
+  trip, guestHistory, onHistoryChange, defaultLanguage,
 }: AIIntelligenceViewProps) {
   const [selectedCapability, setSelectedCapability] =
-    useState<AICapabilityId>('weather_interpretation');
+    useState<AICapabilityId>(trip ? 'personalized_travel_briefing' : 'weather_interpretation');
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [language, setLanguage] = useState<AILanguage>(defaultLanguage);
   const [question, setQuestion] = useState('');
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AIAnalysisRecord | null>(null);
-  const [history, setHistory] = useState<AIAnalysisRecord[]>([]);
+  const [savedHistory, setHistory] = useState<AIAnalysisRecord[]>([]);
+  const history = user ? savedHistory : guestHistory;
   const [copied, setCopied] = useState(false);
   const [aiConfigured, setAiConfigured] = useState<boolean | null>(null);
   const [modelName, setModelName] = useState<string>('gemini-4-hydrogen');
@@ -96,10 +100,12 @@ export function AIIntelligenceView({
         capabilityId: selectedCapability,
         stationId: selectedStation,
         language,
-        question: activeCap.requiresQuestion ? question.trim() : undefined,
+        question: activeCap.requiresQuestion ? question.trim() :
+          selectedCapability === 'personalized_travel_briefing' && trip ? trip.route + ' on ' + trip.date : undefined,
       });
       setResult(output);
       loadCapabilitiesMeta();
+      if (!user) onHistoryChange([output, ...guestHistory.filter(h => h.id !== output.id)].slice(0,8));
       if (user) {
         setHistory((prev) => [output, ...prev.filter((h) => h.id !== output.id)].slice(0, 30));
       }
@@ -249,6 +255,7 @@ export function AIIntelligenceView({
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xl">
                   {activeCap.description}
+                {selectedCapability === 'personalized_travel_briefing' && trip && <strong className="block">{trip.route} · {trip.date}</strong>}
                 </p>
               </div>
               <button
@@ -369,20 +376,16 @@ export function AIIntelligenceView({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
                 <History className="w-4 h-4 text-slate-500" />
-                <span>Saved Analysis History</span>
+                <span>{user ? 'Saved Analysis History' : 'Briefings in this tab'}</span>
               </div>
               <span className="text-xs text-slate-500 dark:text-slate-400">
-                {user ? `${history.length} saved` : 'Sign in to save briefings'}
+                {user ? `${history.length} saved` : <button className="underline" onClick={() => {onHistoryChange([]);setResult(null);setQuestion('')}}>Clear history</button>}
               </span>
             </div>
 
-            {!user ? (
+            {history.length === 0 ? (
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Analyses run while signed in are persisted to your isolated user account history.
-              </p>
-            ) : history.length === 0 ? (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                No briefings saved yet. Run any AI capability above to store it here.
+                Run a briefing to see it here. Visitor history clears on reload.
               </p>
             ) : (
               <div className="divide-y divide-slate-200 dark:divide-slate-800">

@@ -194,7 +194,7 @@ export const AI_CAPABILITIES: AICapabilityDefinition[] = [
     shortTitle: 'AI-09 Travel Brief',
     category: 'Traveler',
     description:
-      'Combines live 7-day Batanes weather with your saved upcoming trips to build weather-aware itinerary and buffer guidance.',
+      'Combines live 7-day Batanes weather with your selected travel details to build weather-aware itinerary and buffer guidance.',
   },
   {
     id: 'notification_summarization',

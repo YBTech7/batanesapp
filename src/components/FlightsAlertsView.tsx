@@ -14,11 +14,12 @@ import { skyguardApi } from '../lib/api.ts';
 import { AdvisoryLabel } from './AdvisoryBadge.tsx';
 
 interface FlightsAlertsViewProps {
+  publicStations?: import('../shared/types.ts').StationSummarySnapshot[];
   user: AuthUser | null;
   onOpenAuth: () => void;
 }
 
-export function FlightsAlertsView({ user, onOpenAuth }: FlightsAlertsViewProps) {
+export function FlightsAlertsView({ publicStations, user, onOpenAuth }: FlightsAlertsViewProps) {
   const [adapters, setAdapters] = useState<AirlineAdapterStatus[]>([]);
   const [metars, setMetars] = useState<MetarObservation[]>([]);
   const [metarNote, setMetarNote] = useState<string>('');
@@ -350,7 +351,15 @@ export function FlightsAlertsView({ user, onOpenAuth }: FlightsAlertsViewProps) 
         </div>
       </section>
 
-      {/* Section 2: User-Isolated Alert Subscriptions & Notification Logs */}
+      {publicStations ? <section className="space-y-3">
+        <h2 className="text-lg font-bold">Station weather alerts</h2>
+        <p className="text-sm">Model estimates for this visit. Check <a className="underline" href="https://www.pagasa.dost.gov.ph/tropical-cyclone/severe-weather-bulletin">PAGASA bulletins</a> for official warnings.</p>
+        {!publicStations.length && <p>No station updates available yet.</p>}
+        {publicStations.map(s => <article key={s.station.id} className="rounded-lg border p-4 text-sm">
+          <strong>{s.station.municipality} ({s.station.code}) · {s.advisoryBand}</strong>
+          <p>{s.observedAtManila} · {s.conditionLabel} · Gusts {s.windGustsKt ?? 'N/A'} kt · Thunderstorm indicator {s.thunderstormRisk}</p>
+        </article>)}
+      </section> : (
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -663,7 +672,7 @@ export function FlightsAlertsView({ user, onOpenAuth }: FlightsAlertsViewProps) 
             </div>
           </div>
         )}
-      </section>
+      </section>)}
     </div>
   );
 }

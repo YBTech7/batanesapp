@@ -138,9 +138,9 @@ function buildCapabilityDirective(
       'AI-07 Forecast Change Analysis: Examine the forecast revision history and latest delta in temperature, wind, gusts, pressure, and rainfall. Explain whether meteorological risk is improving, steady, or deteriorating.',
     passenger_assistant: `AI-08 Passenger Conversational Assistant: Answer the passenger's specific weather question strictly grounded in the live telemetry JSON. Remind them to verify flight status directly with their carrier.\nPassenger Question: "${(customQuestion ?? '').trim()}"`,
     personalized_travel_briefing:
-      'AI-09 Personalized Travel Briefing: Combine the 7-day Batanes forecast with any saved upcoming trips in context to provide weather-aware itinerary timing, clothing/packing, and schedule buffer guidance.',
+      'AI-09 Personalized Travel Briefing: Use the selected itinerary in the data if present. Report missing dates explicitly. Combine the 7-day Batanes forecast with any saved upcoming trips in context to provide weather-aware itinerary timing, clothing/packing, and schedule buffer guidance.',
     notification_summarization:
-      'AI-10 Notification Summarization: Condense recent threshold alerts, weather changes, and active monitoring findings into a calm, prioritized operational summary.',
+      'AI-10 Notification Summarization: If no personal alerts exist, summarize station weather indicators only, clearly labeled as estimates. Condense recent threshold alerts, weather changes, and active monitoring findings into a calm, prioritized operational summary.',
   };
 
   return `${taskMap[capabilityId]}\nLanguage Requirement: ${langClause}`;
@@ -292,6 +292,7 @@ export async function runSkyGuardAIAnalysis(params: {
     recentRevisions: (params.revisions ?? []).slice(0, 6),
     officialMetars: (params.metars ?? []).slice(0, 5),
     airportSummaries: (params.summaries ?? []).filter((s) => s.station.kind === 'airport'),
+    selectedItinerary: params.capabilityId === 'personalized_travel_briefing' ? params.question : undefined,
     savedTrips: (params.trips ?? []).slice(0, 5),
     recentNotifications: (params.notifications ?? []).slice(0, 8),
     hourlyNext18h: params.bundle.hourly48h.slice(0, 18),
