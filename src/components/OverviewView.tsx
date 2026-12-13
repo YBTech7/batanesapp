@@ -182,7 +182,7 @@ export function OverviewView({
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-4 sm:space-y-8">
       {/* Public Hero Stage — Exact Public Access Conversion 5.0 Identity & 4 Primary Actions */}
       <section className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-[#08243B] min-h-[340px] flex flex-col justify-end">
         {!heroImgError ? (
@@ -191,18 +191,18 @@ export function OverviewView({
             alt="Aerial view of Basco Airport and Mount Iraya in Batanes, Philippines"
             referrerPolicy="no-referrer"
             onError={() => setHeroImgError(true)}
-            className="absolute inset-0 w-full h-full object-cover"
+            className="absolute inset-0 w-full h-32 sm:h-full object-cover object-center"
           />
         ) : (
-          <div className="absolute inset-0 bg-gradient-to-br from-[#08243B] via-[#0F4C81] to-[#006E70] flex items-center justify-center">
+          <div className="absolute inset-x-0 top-0 h-32 sm:h-full bg-linear-to-br from-[#08243B] via-[#0F4C81] to-[#006E70] flex items-center justify-center">
             <Compass className="w-16 h-16 text-[#70E9CE]/40" />
           </div>
         )}
-        <div className="absolute inset-0 bg-gradient-to-r from-[#08243B]/95 via-[#08243B]/80 to-[#08243B]/45" />
+        <div className="absolute inset-x-0 top-0 h-32 bg-linear-to-b from-transparent via-transparent to-[#08243B] sm:h-full sm:bg-linear-to-r sm:from-[#08243B]/95 sm:via-[#08243B]/80 sm:to-[#08243B]/45" />
 
-        <div className="relative z-10 p-4 sm:p-8 lg:p-10 text-white grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-end">
-          <div className="lg:col-span-8 space-y-3 sm:space-y-4">
-            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-1 sm:gap-2 text-xs text-[#70E9CE] font-medium">
+        <div className="relative z-10 px-4 pb-4 pt-32 sm:p-8 lg:p-10 text-white grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-end">
+          <div className="contents sm:block lg:col-span-8 sm:space-y-4">
+            <div className="hidden sm:flex sm:flex-row sm:flex-wrap sm:items-center gap-1 sm:gap-2 text-xs text-[#70E9CE] font-medium">
               <span className="hidden sm:inline">Y &amp; B TECHNOLOGY</span>
               <span className="hidden sm:inline" aria-hidden="true">·</span>
               <span>
@@ -221,7 +221,7 @@ export function OverviewView({
               )}
             </div>
 
-            <div className="space-y-2">
+            <div className="sr-only sm:not-sr-only sm:space-y-2">
               <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
                 BATANES SKYGUARD AI
               </h1>
@@ -233,58 +233,68 @@ export function OverviewView({
             </div>
 
             {/* 4 Primary Public Action Buttons */}
-            <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 sm:gap-2.5 max-sm:[&>button]:px-2 max-sm:[&>button]:justify-center max-sm:[&>button]:gap-1 max-sm:[&>button]:min-h-12 max-sm:[&_svg]:shrink-0 pt-1">
-              <button
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 sm:gap-2.5 max-sm:order-last max-sm:border-t max-sm:border-white/15 max-sm:pt-4 max-sm:[&>button]:bg-[#163952]! max-sm:[&>button]:text-white! max-sm:[&>button]:border-0 max-sm:[&_svg]:text-[#70E9CE] max-sm:[&>button]:text-xs max-sm:[&>button]:transition-none max-sm:[&>button]:active:bg-[#006E70] max-sm:[&>button]:px-2 max-sm:[&>button]:justify-center max-sm:[&>button]:gap-1 max-sm:[&>button]:min-h-12 max-sm:[&_svg]:shrink-0 pt-1">
+              <button aria-label="Check Flight Weather"
                 type="button"
                 onClick={() => onNavigateTab('flights')}
                 className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-lg bg-[#0F4C81] hover:bg-[#1460a3] text-white border border-white/15 transition-colors cursor-pointer"
               >
                 <Plane className="w-4 h-4" />
-                <span>Check Flight Weather</span>
+                <span className="sm:hidden">Flights</span><span className="hidden sm:inline">Check Flight Weather</span>
               </button>
-              <button
+              <button aria-label="Explore Weather Map"
                 type="button"
                 onClick={() => onNavigateTab('map')}
                 className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-lg bg-[#006E70] hover:bg-[#008688] text-white border border-white/15 transition-colors cursor-pointer"
               >
                 <Map className="w-4 h-4" />
-                <span>Explore Weather Map</span>
+                <span className="sm:hidden">Weather map</span><span className="hidden sm:inline">Explore Weather Map</span>
               </button>
-              <button
+              <button aria-label="Plan My Trip"
                 type="button"
                 onClick={() => onNavigateTab('trips')}
                 className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-lg bg-[#FFD177] hover:bg-[#f7c35c] text-[#08243B] transition-colors cursor-pointer"
               >
-                <span>Plan My Trip</span>
-                <ArrowRight className="w-4 h-4" />
+                <span className="sm:hidden">Plan trip</span><span className="hidden sm:inline">Plan My Trip</span>
+                <ArrowRight className="w-4 h-4 max-sm:order-first" />
               </button>
-              <button
+              <button aria-label="Generate AI Briefing"
                 type="button"
                 onClick={() => onNavigateTab('ai')}
                 className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-lg bg-white/12 hover:bg-white/22 text-white border border-white/25 transition-colors cursor-pointer"
               >
                 <Sparkles className="w-4 h-4 text-[#70E9CE]" />
-                <span>Generate AI Briefing</span>
+                <span className="sm:hidden">AI briefing</span><span className="hidden sm:inline">Generate AI Briefing</span>
               </button>
             </div>
           </div>
 
           {/* Live Featured Station Snapshot Card */}
-          <div className="lg:col-span-4 rounded-xl bg-[#08243B]/80 backdrop-blur-sm border border-white/15 p-3 sm:p-5 space-y-3">
+          <div className="lg:col-span-4 min-w-0 sm:rounded-xl sm:bg-[#08243B]/80 sm:backdrop-blur-sm sm:border sm:border-white/15 sm:p-5 space-y-3">
+            <div className="sm:hidden">
+              <label className="block text-[11px] font-semibold uppercase tracking-widest text-[#70E9CE]" htmlFor="mobile-station">
+                {language === 'fil' ? 'Istasyon' : 'Weather station'}
+              </label>
+              <select id="mobile-station" value={selectedStation}
+                onChange={event => onSelectStation(event.target.value as StationId)}
+                className="min-h-11 w-full min-w-0 rounded-md bg-[#08243B] text-base font-semibold text-white">
+                {BATANES_STATIONS.map(st => <option key={st.id} value={st.id}>{st.name}</option>)}
+              </select>
+            </div>
             {bundle ? (
               <>
-                <div className="flex flex-wrap gap-1 items-center justify-between text-xs text-slate-300">
+                <div className="hidden sm:flex flex-wrap gap-1 items-center justify-between text-xs text-slate-300">
                   <span className="font-semibold text-white">{bundle.station.name}</span>
                   <AdvisoryLabel band={bundle.risk.overallBand} className="text-xs" />
                 </div>
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="text-3xl sm:text-4xl font-bold font-mono-tabular text-white">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-4xl font-semibold tracking-tight tabular-nums text-white">
                     {bundle.current.temperatureC !== null
                       ? `${bundle.current.temperatureC.toFixed(1)}°C`
                       : 'N/A'}
                   </span>
-                  <div className="flex-1 min-w-28 text-right text-xs">
-                    <div className="font-semibold text-[#70E9CE]">
+                  <div className="flex-1 min-w-28 text-right text-xs max-sm:[&_.font-mono-tabular]:font-sans">
+                    <div className="font-semibold text-[#70E9CE] max-sm:text-sm">
                       {bundle.current.conditionLabel}
                     </div>
                     <div className="text-slate-300 font-mono-tabular">
@@ -295,12 +305,13 @@ export function OverviewView({
                 </div>
                 <div className="pt-2 border-t border-white/15 flex flex-wrap gap-1 items-center justify-between text-[11px] font-mono-tabular text-slate-300">
                   <span>Wind {fmtWind(bundle.current.windSpeedKt, bundle.current.windSpeedKmh, windUnit)}</span>
-                  <span>Updated {bundle.current.observedAtManila}</span>
+                  <span className="sm:hidden"><AdvisoryLabel band={bundle.risk.overallBand} className="text-xs text-white!" /></span>
+                  <span className="max-sm:w-full max-sm:font-sans max-sm:mt-1">Updated {bundle.current.observedAtManila}</span>
                 </div>
               </>
             ) : (
               <div className="text-xs text-slate-300 py-4">
-                Connecting to live Open-Meteo &amp; NOAA Batanes telemetry...
+                {error ? 'Weather unavailable. Please refresh.' : 'Loading station weather…'}
               </div>
             )}
           </div>
@@ -308,9 +319,9 @@ export function OverviewView({
       </section>
 
       {/* Station Switcher & Quick Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+      <div className="flex flex-wrap items-center justify-between gap-3 sm:pb-4 sm:border-b border-slate-200 dark:border-slate-800">
         <div
-          className="flex flex-wrap items-center gap-1 p-1 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800"
+          className="hidden sm:flex flex-wrap items-center gap-1 p-1 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800"
           role="tablist"
           aria-label="Select Batanes Weather Station"
         >
@@ -336,13 +347,13 @@ export function OverviewView({
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:[&>button]:min-h-11 max-sm:[&>button]:px-2 max-sm:[&>button]:grow max-sm:[&>button]:justify-center">
           <button
             type="button"
             onClick={onToggleWindUnit}
             className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
           >
-            Wind Unit: <span className="font-mono-tabular font-semibold">{windUnit === 'kt' ? 'Knots (kt)' : 'km/h'}</span>
+            Wind<span className="hidden sm:inline"> Unit</span>: <span className="font-mono-tabular font-semibold">{windUnit === 'kt' ? 'Knots (kt)' : 'km/h'}</span>
           </button>
           <button
             type="button"
@@ -351,7 +362,7 @@ export function OverviewView({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-[#0F4C81] dark:text-[#70E9CE] hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Weather PDF</span>
+            <span><span className="hidden sm:inline">Weather </span>PDF</span>
           </button>
           <button
             type="button"
@@ -374,7 +385,7 @@ export function OverviewView({
       )}
 
       {/* 4-Column Full-Width Telemetry Strip */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 max-sm:[&>div]:p-3 max-sm:[&_.text-2xl]:text-lg max-sm:[&_.font-mono-tabular]:font-sans max-sm:[&>div]:break-words">
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-1.5">
           <div className="text-xs text-slate-500 dark:text-slate-400">Wind Speed &amp; Gusts</div>
           <div className="text-2xl font-bold font-mono-tabular text-[#08243B] dark:text-white">
