@@ -6,7 +6,9 @@ import {
   CloudSun,
   Compass,
   HelpCircle,
+  Mail,
   Map as MapIcon,
+  Phone,
   Menu,
   Moon,
   Plane,
@@ -448,15 +450,24 @@ export default function App() {
 
       {/* Public Footer — Brand Identity, Quick Links, Official Authorities & Compliance */}
       <footer className="bg-[#08243B] text-slate-300 border-t border-white/10 mt-10 no-print">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 grid grid-cols-1 md:grid-cols-3 gap-6 text-xs">
-          <div className="space-y-2">
-            <div className="text-sm font-bold text-white">Batanes SkyGuard AI 1.0</div>
-            <div className="text-[#70E9CE] font-semibold">Project Owner: Y &amp; B Technology</div>
-            <div>Developed by <strong className="text-white">Pio Orly Languisan</strong></div>
-            <div>Contact Number: <a className="inline-block py-1 text-[#70E9CE] underline underline-offset-4 hover:text-white" href="tel:+639294391755">+63 929 439 1755</a></div>
-            <p className="text-slate-400 leading-relaxed">
-              Open public flight weather, marine sea state, interactive radar/satellite, and AI travel intelligence platform for Batanes, Philippines.
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 grid grid-cols-1 md:grid-cols-[1.25fr_1fr_1fr] gap-6 text-xs">
+          <div className="min-w-0">
+            <div className="text-base font-bold text-white">Batanes SkyGuard AI 1.0</div>
+            <div className="mt-1 font-semibold text-[#70E9CE]">A project of Y &amp; B Technology</div>
+            <p className="mt-3 leading-relaxed text-slate-300">
+              Flight forecasts, marine conditions, radar and travel briefings for Batanes, Philippines.
             </p>
+            <address className="mt-4 border-t border-white/15 pt-4 not-italic">
+              <p className="mb-1">Developed by <strong className="text-white">Pio Orly Languisan</strong></p>
+              <a href="tel:+639294391755" className="flex min-h-11 w-fit items-center gap-2.5 rounded text-sm font-medium tabular-nums text-[#70E9CE] hover:underline underline-offset-4 focus-visible:outline-2">
+                <Phone aria-hidden="true" className="size-4 shrink-0" />
+                <span className="whitespace-nowrap">+63 929 439 1755</span>
+              </a>
+              <a href="mailto:pioorlylanguisan@gmail.com" className="flex min-h-11 w-fit max-w-full items-center gap-2.5 rounded text-sm font-medium text-[#70E9CE] hover:underline underline-offset-4 focus-visible:outline-2">
+                <Mail aria-hidden="true" className="size-4 shrink-0" />
+                <span className="min-w-0 [overflow-wrap:anywhere]">pioorlylanguisan@gmail.com</span>
+              </a>
+            </address>
           </div>
 
           <div className="space-y-2">
