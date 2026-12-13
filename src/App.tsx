@@ -223,9 +223,9 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-[#F0F5F6] dark:bg-[#061726] text-[#08243B] dark:text-slate-100">
       {/* Public Header — Left Brand, Right Utilities + Plan My Trip, Dedicated Responsive Nav Row */}
       <header className="sticky top-0 z-40 bg-[#08243B] text-white border-b border-white/10 shadow-sm no-print">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
           {/* Top Utility & Brand Bar */}
-          <div className="h-16 flex items-center justify-between gap-3">
+          <div className="min-h-16 flex items-center justify-between gap-1 sm:gap-3">
             {/* LEFT: Batanes SkyGuard AI Logo + Y & B Technology */}
             <button
               type="button"
@@ -236,7 +236,7 @@ export default function App() {
                 <Shield className="w-5 h-5 text-[#70E9CE]" />
               </div>
               <div className="leading-tight min-w-0">
-                <div className="text-xs sm:text-base font-extrabold tracking-tight text-white">
+                <div className="text-balance text-xs sm:text-base font-extrabold tracking-tight text-white">
                   Batanes SkyGuard AI
                 </div>
                 <div className="hidden sm:block text-[11px] font-medium tracking-wider uppercase text-[#70E9CE]">
@@ -246,7 +246,7 @@ export default function App() {
             </button>
 
             {/* RIGHT: Live Philippine Date/Time, Refresh, Dark/Light, Language, Plan My Trip */}
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-2 shrink-0 max-sm:[&>button]:min-h-10 max-sm:[&>button]:min-w-10 max-sm:[&>button]:justify-center max-sm:[&>select]:min-h-10">
               <div
                 className="hidden xl:flex flex-col text-right pr-2 border-r border-white/15"
                 aria-label="Current Philippine Standard Time"
@@ -378,7 +378,7 @@ export default function App() {
       </header>
 
       {/* Main Content Stage */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-8">
         {activeTab === 'overview' && (
           <OverviewView
             bundle={bundle}

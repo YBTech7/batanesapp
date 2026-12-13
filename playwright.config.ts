@@ -12,6 +12,7 @@ export default defineConfig({
     launchOptions: { executablePath: process.env.CHROMIUM_PATH },
   },
   projects: [
+    { name: "mobile-320", use: { ...devices["Pixel 5"], viewport: { width: 320, height: 640 } } },
     {
       name: 'mobile-360',
       use: { ...devices['Pixel 5'], viewport: { width: 360, height: 800 } },

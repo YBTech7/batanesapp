@@ -103,12 +103,12 @@ export function HelpReportsView({ selectedStation, onSelectStation }: HelpReport
           </p>
         </div>
 
-        <div className="flex items-center gap-2 no-print">
+        <div className="flex max-w-full flex-wrap items-center gap-2 no-print">
           <select
             aria-label="Station for report generation"
             value={selectedStation}
             onChange={(e) => onSelectStation(e.target.value as StationId)}
-            className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-[#08243B] dark:text-white"
+            className="max-w-full px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-[#08243B] dark:text-white"
           >
             {BATANES_STATIONS.map((s) => (
               <option key={s.id} value={s.id}>

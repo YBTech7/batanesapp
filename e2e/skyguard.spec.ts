@@ -46,6 +46,7 @@ test.describe('Batanes SkyGuard AI 1.0 — Public Access Conversion 5.0 E2E', ()
     await page.goto('.',{waitUntil: 'domcontentloaded'});
 
     const openNav = async (label: string) => {
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       const mobileMenuBtn = page.getByRole('button', { name: /Open navigation menu/i });
       if (await mobileMenuBtn.isVisible()) {
         await mobileMenuBtn.click();
@@ -97,6 +98,7 @@ test.describe('Batanes SkyGuard AI 1.0 — Public Access Conversion 5.0 E2E', ()
 
     // Help Center & 9 Report Downloads
     await openNav('Help');
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await expect(page.getByRole('heading', { name: /Help Center/i })).toBeVisible();
     await expect(page.getByText(/1\. Current Weather Report/i)).toBeVisible();
     await expect(page.getByText(/9\. AI Travel/i)).toBeVisible();

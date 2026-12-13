@@ -200,11 +200,11 @@ export function OverviewView({
         )}
         <div className="absolute inset-0 bg-gradient-to-r from-[#08243B]/95 via-[#08243B]/80 to-[#08243B]/45" />
 
-        <div className="relative z-10 p-6 sm:p-8 lg:p-10 text-white grid grid-cols-1 lg:grid-cols-12 gap-6 items-end">
-          <div className="lg:col-span-8 space-y-4">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[#70E9CE] font-medium">
-              <span>Y &amp; B TECHNOLOGY</span>
-              <span aria-hidden="true">·</span>
+        <div className="relative z-10 p-4 sm:p-8 lg:p-10 text-white grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-end">
+          <div className="lg:col-span-8 space-y-3 sm:space-y-4">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-1 sm:gap-2 text-xs text-[#70E9CE] font-medium">
+              <span className="hidden sm:inline">Y &amp; B TECHNOLOGY</span>
+              <span className="hidden sm:inline" aria-hidden="true">·</span>
               <span>
                 {language === 'fil'
                   ? 'Bukas sa Publiko · Walang Login'
@@ -212,7 +212,7 @@ export function OverviewView({
               </span>
               {bundle && (
                 <>
-                  <span aria-hidden="true">·</span>
+                  <span className="hidden sm:inline" aria-hidden="true">·</span>
                   <span className="font-mono-tabular text-slate-200">
                     {bundle.station.name} ({bundle.station.lat.toFixed(3)}°N,{' '}
                     {bundle.station.lon.toFixed(3)}°E)
@@ -233,7 +233,7 @@ export function OverviewView({
             </div>
 
             {/* 4 Primary Public Action Buttons */}
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 sm:gap-2.5 max-sm:[&>button]:px-2 max-sm:[&>button]:justify-center max-sm:[&>button]:gap-1 max-sm:[&>button]:min-h-12 max-sm:[&_svg]:shrink-0 pt-1">
               <button
                 type="button"
                 onClick={() => onNavigateTab('flights')}
@@ -270,20 +270,20 @@ export function OverviewView({
           </div>
 
           {/* Live Featured Station Snapshot Card */}
-          <div className="lg:col-span-4 rounded-xl bg-[#08243B]/80 backdrop-blur-sm border border-white/15 p-5 space-y-3">
+          <div className="lg:col-span-4 rounded-xl bg-[#08243B]/80 backdrop-blur-sm border border-white/15 p-3 sm:p-5 space-y-3">
             {bundle ? (
               <>
-                <div className="flex items-center justify-between text-xs text-slate-300">
+                <div className="flex flex-wrap gap-1 items-center justify-between text-xs text-slate-300">
                   <span className="font-semibold text-white">{bundle.station.name}</span>
                   <AdvisoryLabel band={bundle.risk.overallBand} className="text-xs" />
                 </div>
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="text-4xl font-bold font-mono-tabular text-white">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="text-3xl sm:text-4xl font-bold font-mono-tabular text-white">
                     {bundle.current.temperatureC !== null
                       ? `${bundle.current.temperatureC.toFixed(1)}°C`
                       : 'N/A'}
                   </span>
-                  <div className="text-right text-xs">
+                  <div className="flex-1 min-w-28 text-right text-xs">
                     <div className="font-semibold text-[#70E9CE]">
                       {bundle.current.conditionLabel}
                     </div>
@@ -293,7 +293,7 @@ export function OverviewView({
                     </div>
                   </div>
                 </div>
-                <div className="pt-2 border-t border-white/15 flex items-center justify-between text-[11px] font-mono-tabular text-slate-300">
+                <div className="pt-2 border-t border-white/15 flex flex-wrap gap-1 items-center justify-between text-[11px] font-mono-tabular text-slate-300">
                   <span>Wind {fmtWind(bundle.current.windSpeedKt, bundle.current.windSpeedKmh, windUnit)}</span>
                   <span>Updated {bundle.current.observedAtManila}</span>
                 </div>
